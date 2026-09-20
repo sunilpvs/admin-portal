@@ -3,8 +3,6 @@ import { Box } from "@mui/material";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import Header from "../../components/Header";
 import { useMemo, useState } from "react";
-import * as XLSX from "xlsx";
-import { saveAs } from "file-saver";
 
 const getDisplayName = (employee) =>
   employee.display_name ||
@@ -16,6 +14,8 @@ const getEmail = (employee) => employee.email || employee.personal_email || "—
 const getMobile = (employee) => employee.mobile || "—";
 
 const getEmployeeCode = (employee) => employee.old_emp_code || employee.emp_code || "—";
+
+const getEntity = (employee) => employee.entity_name || employee.entity || "—";
 
 const getEmployeeStatus = (employee) => {
   const status = employee.emp_status;
@@ -37,8 +37,12 @@ function EmployeeTable({
   onLimitChange,
   onSearch,
   searchTerm,
+  showActiveOnly,
+  onActiveFilterChange,
   onView,
   onEdit,
+  onExport,
+  isExporting,
 }) {
   const [sortConfig, setSortConfig] = useState({
     key: "displayName",
@@ -55,13 +59,15 @@ function EmployeeTable({
       const mobile = getMobile(employee).toLowerCase();
       const empCode = getEmployeeCode(employee).toLowerCase();
       const empStatus = getEmployeeStatus(employee).toLowerCase();
+      const entity = getEntity(employee).toLowerCase();
 
       return (
         displayName.includes(search) ||
         email.includes(search) ||
         mobile.includes(search) ||
         empCode.includes(search) ||
-        empStatus.includes(search)
+        empStatus.includes(search) ||
+        entity.includes(search)
       );
     });
   }, [employees, searchTerm]);
@@ -89,6 +95,9 @@ function EmployeeTable({
       } else if (key === "emp_status") {
         valueA = getEmployeeStatus(a).toLowerCase();
         valueB = getEmployeeStatus(b).toLowerCase();
+      } else if (key === "entity") {
+        valueA = getEntity(a).toLowerCase();
+        valueB = getEntity(b).toLowerCase();
       }
 
       if (valueA < valueB) return -1 * dir;
@@ -125,32 +134,6 @@ function EmployeeTable({
       return sortConfig.direction === "asc" ? "▲" : "▼";
     }
     return "";
-  };
-
-  const handleExportExcel = () => {
-    const exportData = sortedEmployees.map((employee, index) => ({
-      "Sr. No.": index + 1,
-      "Display Name": getDisplayName(employee),
-      Email: getEmail(employee),
-      Mobile: getMobile(employee),
-      "Employee Code": getEmployeeCode(employee),
-      ID: employee.id,
-    }));
-
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Employees");
-
-    const excelBuffer = XLSX.write(workbook, {
-      bookType: "xlsx",
-      type: "array",
-    });
-
-    const fileData = new Blob([excelBuffer], {
-      type: "application/octet-stream",
-    });
-
-    saveAs(fileData, "Employee_List.xlsx");
   };
 
   const pageNumbers = [];
@@ -206,6 +189,32 @@ function EmployeeTable({
           </div>
 
           <div className="d-flex align-items-center mb-2">
+            <div
+              className="form-check form-switch d-flex align-items-center mb-0 me-4"
+              style={{ paddingLeft: 0 }}
+            >
+              <input
+                id="show-active-employees"
+                type="checkbox"
+                className="form-check-input"
+                role="switch"
+                style={{
+                  width: "2.5rem",
+                  height: "1.35rem",
+                  margin: 0,
+                  flexShrink: 0,
+                }}
+                checked={showActiveOnly}
+                onChange={(e) => onActiveFilterChange(e.target.checked)}
+              />
+              <label
+                className="form-check-label text-body ms-2"
+                htmlFor="show-active-employees"
+              >
+                Show only Active Employees
+              </label>
+            </div>
+
             <label className="form-label me-2 mb-0 text-body">
               Items per page:
             </label>
@@ -228,9 +237,10 @@ function EmployeeTable({
 
             <button
               className="btn btn-success ms-4"
-              onClick={handleExportExcel}
+              onClick={onExport}
+              disabled={isExporting}
             >
-              Export Excel
+              {isExporting ? "Exporting..." : "Export Excel"}
             </button>
           </div>
         </div>
@@ -240,6 +250,22 @@ function EmployeeTable({
             <thead className="table-dark">
               <tr>
                 <th>Sr. No.</th>
+                <th
+                  onClick={() => handleSort("entity")}
+                  style={{ cursor: "pointer" }}
+                >
+                  Entity{" "}
+                  <span className="float-end">{getSortArrow("entity")}</span>
+                </th>
+                <th
+                  onClick={() => handleSort("emp_code")}
+                  style={{ cursor: "pointer" }}
+                >
+                  Employee Code{" "}
+                  <span className="float-end">
+                    {getSortArrow("emp_code")}
+                  </span>
+                </th>
                 <th
                   onClick={() => handleSort("displayName")}
                   style={{ cursor: "pointer" }}
@@ -262,15 +288,6 @@ function EmployeeTable({
                 >
                   Mobile{" "}
                   <span className="float-end">{getSortArrow("mobile")}</span>
-                </th>
-                <th
-                  onClick={() => handleSort("emp_code")}
-                  style={{ cursor: "pointer" }}
-                >
-                  Employee Code{" "}
-                  <span className="float-end">
-                    {getSortArrow("emp_code")}
-                  </span>
                 </th>
                 <th
                   onClick={() => handleSort("emp_status")}
@@ -303,10 +320,11 @@ function EmployeeTable({
                 sortedEmployees.map((data, index) => (
                   <tr key={data.id}>
                     <td>{startIndex + index + 1}</td>
+                    <td>{getEntity(data)}</td>
+                    <td>{getEmployeeCode(data)}</td>
                     <td>{getDisplayName(data)}</td>
                     <td>{getEmail(data)}</td>
                     <td>{getMobile(data)}</td>
-                    <td>{getEmployeeCode(data)}</td>
                     <td>{getEmployeeStatus(data)}</td>
                     <td style={{ display: "none" }}>{data.id}</td>
                     <td>
@@ -385,8 +403,12 @@ EmployeeTable.propTypes = {
   onLimitChange: PropTypes.func.isRequired,
   onSearch: PropTypes.func.isRequired,
   searchTerm: PropTypes.string.isRequired,
+  showActiveOnly: PropTypes.bool.isRequired,
+  onActiveFilterChange: PropTypes.func.isRequired,
   onView: PropTypes.func.isRequired,
   onEdit: PropTypes.func.isRequired,
+  onExport: PropTypes.func.isRequired,
+  isExporting: PropTypes.bool,
 };
 
 export default EmployeeTable;

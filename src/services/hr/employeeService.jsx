@@ -24,6 +24,41 @@ export const getEmployees = async (page, limit) => {
     }
 };
 
+const getExportFilename = (response, fallback) => {
+    const contentDisposition = response?.headers?.['content-disposition'];
+    if (contentDisposition) {
+        const match = contentDisposition.match(/filename="?([^"]+)"?/);
+        if (match?.[1]) return match[1];
+    }
+    return fallback;
+};
+
+export const exportEmployees = async () => {
+    try {
+        const response = await axiosInstance.get('api/hr/employee?export-employees=true', {
+            responseType: 'blob',
+        });
+        return {
+            blob: response.data,
+            filename: getExportFilename(response, 'Employee_List.xlsx'),
+            contentType: response.headers['content-type'],
+        };
+    } catch (error) {
+        console.error('Error exporting employees:', error);
+        throw error;
+    }
+};
+
+export const getActivePaginatedEmployees = async (page, limit) => {
+    try {
+        const response = await axiosInstance.get(`api/hr/employee?status=active&page=${page}&limit=${limit}`);
+        return response.data;
+    } catch (error) {
+        console.error('Error fetching active paginated employees:', error);
+        throw error;
+    }
+};
+
 export const getEmployeeById = async (id) => {
     try {
         const response = await axiosInstance.get(`api/hr/employee?id=${id}`);
@@ -50,6 +85,16 @@ export const updateEmployee = async (id, payload) => {
         return response.data;
     } catch (error) {
         console.error('Error updating employee:', error);
+        throw error;
+    }
+};
+
+export const deactivateEmployee = async (id) => {
+    try {
+        const response = await axiosInstance.post(`api/hr/employee?id=${id}&action=deactivate`);
+        return response.data;
+    } catch (error) {
+        console.error('Error deactivating employee:', error);
         throw error;
     }
 };

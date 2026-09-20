@@ -8,9 +8,15 @@ import EmployeeImportModal from "./EmployeeImportModal";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { toast } from "react-hot-toast";
 
+
+import { saveAs } from "file-saver";
+
 import { AppContext } from "../../context/AppContext";
 import {
   addEmployee,
+  deactivateEmployee,
+  exportEmployees,
+  getActivePaginatedEmployees,
   getEmployeeById,
   getEmployees,
   updateEmployee,
@@ -47,6 +53,7 @@ const getInitialFormData = () => ({
   officialEmail: "",
   domain: "",
   oldEmpCode: "",
+  requiredPayslip: false,
 });
 
 const normalizeEmployeeType = (employeeType) => {
@@ -59,6 +66,7 @@ const normalizeEmployeeType = (employeeType) => {
 
 const getFormDataFromEmployee = (employee) => ({
   id: employee.id || employee.employee_id || "",
+  emp_status: employee.emp_status,
   entityId: employee.entity_id || employee.entityId || "",
   departmentId: employee.department_id || employee.departmentId || "",
   designationId: employee.designation_id || employee.designationId || "",
@@ -97,6 +105,10 @@ const getFormDataFromEmployee = (employee) => ({
   officialEmail: employee.email ? employee.email.split("@")[0] : "",
   domain: employee.email?.includes("@") ? employee.email.split("@")[1] : "",
   oldEmpCode: employee.old_emp_code || employee.oldEmpCode || "",
+  requiredPayslip:
+    employee.required_payslip === true ||
+    employee.required_payslip === 1 ||
+    String(employee.required_payslip || "").toLowerCase() === "yes",
 });
 
 const Employee = () => {
@@ -107,6 +119,7 @@ const Employee = () => {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [searchTerm, setSearchTerm] = useState("");
+  const [showActiveOnly, setShowActiveOnly] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const [openForm, setOpenForm] = useState(false);
@@ -117,6 +130,7 @@ const Employee = () => {
   const [openViewModal, setOpenViewModal] = useState(false);
   const [viewEmployee, setViewEmployee] = useState(null);
   const [viewLoading, setViewLoading] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   const fetchEmployees = useCallback(async (pageOverride, limitOverride) => {
     const activePage = pageOverride ?? page;
@@ -124,7 +138,10 @@ const Employee = () => {
 
     setLoading(true);
     try {
-      const response = await getEmployees(activePage, activeLimit);
+      const fetchEmployeesRequest = showActiveOnly
+        ? getActivePaginatedEmployees
+        : getEmployees;
+      const response = await fetchEmployeesRequest(activePage, activeLimit);
       setEmployees(response.employees || []);
       setTotal(response.total || 0);
     } catch (error) {
@@ -133,7 +150,7 @@ const Employee = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, limit]);
+  }, [page, limit, showActiveOnly]);
 
   useEffect(() => {
     fetchEmployees();
@@ -165,27 +182,68 @@ const Employee = () => {
     }
   };
 
+  const handleDeactivate = async (id) => {
+    if (!window.confirm("Are you sure you want to deactivate this employee?")) {
+      return;
+    }
+
+    try {
+      const result = await deactivateEmployee(id);
+      toast.success(result.message || "Employee deactivated successfully");
+      setOpenForm(false);
+      setSelectedEmployee(null);
+      setEditMode(false);
+      setPage(1);
+      await fetchEmployees(1, limit);
+    } catch (error) {
+      console.error("Failed to deactivate employee:", error);
+      const message =
+        error?.response?.data?.error ||
+        error?.response?.data?.message ||
+        "Failed to deactivate employee";
+      toast.error(message);
+    }
+  };
+
   const handleAdd = () => {
     setSelectedEmployee(getInitialFormData());
     setEditMode(false);
     setOpenForm(true);
   };
 
-  const handleEdit = async (id) => {
-    try {
-      const employee = await getEmployeeById(id);
-      if (!employee) {
-        toast.error("Employee details not found");
-        return;
-      }
+  const handleEdit = (id) => {
+    const employee = employees.find(
+      (item) => String(item.id || item.employee_id) === String(id)
+    );
 
-      setSelectedEmployee(getFormDataFromEmployee(employee));
-      setEditMode(true);
-      setOpenForm(true);
-    } catch (error) {
-      console.error("Failed to fetch employee for editing:", error);
-      toast.error("Failed to load employee details");
+    if (!employee) {
+      toast.error("Employee details not found");
+      return;
     }
+
+    setSelectedEmployee(getFormDataFromEmployee(employee));
+    setEditMode(true);
+    setOpenForm(true);
+
+    getEmployeeById(id)
+      .then((employeeDetails) => {
+        if (!employeeDetails) return;
+
+        setSelectedEmployee((currentEmployee) => {
+          if (String(currentEmployee?.id) !== String(id)) {
+            return currentEmployee;
+          }
+
+            return getFormDataFromEmployee({
+              ...employeeDetails,
+              emp_status: employeeDetails.emp_status ?? currentEmployee.emp_status,
+            });
+        });
+      })
+      .catch((error) => {
+        console.error("Failed to fetch employee details for editing:", error);
+        toast.error("Failed to refresh employee details");
+      });
   };
 
   const handleView = async (id) => {
@@ -219,6 +277,11 @@ const Employee = () => {
     setPage(1);
   };
 
+  const handleActiveFilterChange = (enabled) => {
+    setShowActiveOnly(enabled);
+    setPage(1);
+  };
+
   const closeForm = () => {
     setOpenForm(false);
     setSelectedEmployee(null);
@@ -228,6 +291,26 @@ const Employee = () => {
   const closeViewModal = () => {
     setOpenViewModal(false);
     setViewEmployee(null);
+  };
+
+  const handleExport = async () => {
+    if (isExporting) return;
+
+    setIsExporting(true);
+    try {
+      const { blob, filename, contentType } = await exportEmployees();
+      const file = new Blob([blob], {
+        type:
+          contentType ||
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      saveAs(file, filename);
+    } catch (error) {
+      console.error("Failed to export employees:", error);
+      toast.error("Failed to export employees");
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -259,8 +342,12 @@ const Employee = () => {
             onLimitChange={handleLimitChange}
             onSearch={handleSearchChange}
             searchTerm={searchTerm}
+            showActiveOnly={showActiveOnly}
+            onActiveFilterChange={handleActiveFilterChange}
             onView={handleView}
             onEdit={handleEdit}
+            onExport={handleExport}
+            isExporting={isExporting}
           />
 
           {openForm && (
@@ -270,6 +357,7 @@ const Employee = () => {
               close={closeForm}
               userData={userData}
               editMode={editMode}
+              onDeactivate={handleDeactivate}
             />
           )}
 

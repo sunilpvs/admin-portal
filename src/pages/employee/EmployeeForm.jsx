@@ -44,7 +44,13 @@ const normalizeEmployeeType = (employeeType) => {
   return "Regular";
 };
 
-const EmployeeForm = ({ data, add, close, userData, editMode }) => {
+const isActiveEmployee = (status) =>
+  status === 1 ||
+  status === true ||
+  String(status || "").trim().toLowerCase() === "1" ||
+  String(status || "").trim().toLowerCase() === "active";
+
+const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) => {
   const today = new Date().toISOString().split("T")[0];
 
   const [formData, setFormData] = useState({
@@ -78,6 +84,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode }) => {
     officialEmail: "",
     domain: "",
     oldEmpCode: "",
+    requiredPayslip: false,
   });
 
   const [states, setStates] = useState([]);
@@ -140,6 +147,10 @@ const EmployeeForm = ({ data, add, close, userData, editMode }) => {
         officialEmail: data.officialEmail || (data.email ? data.email.split("@")[0] : ""),
         domain: data.domain || (data.email?.includes("@") ? data.email.split("@")[1] : ""),
         oldEmpCode: data.oldEmpCode || data.old_emp_code || "",
+        requiredPayslip:
+          data.requiredPayslip === true ||
+          data.requiredPayslip === 1 ||
+          String(data.required_payslip ?? data.requiredPayslip ?? "").toLowerCase() === "yes",
       });
     }
 
@@ -340,6 +351,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode }) => {
       ifsc_code: formData.ifscCode,
       m365: formData.m365Required ? "yes" : "no",
       old_emp_code: formData.oldEmpCode,
+      required_payslip: formData.requiredPayslip,
       created_by: userData?.id || userData?.user_id || 1,
       module: "Human Resource Management",
       username: userData?.user_name || userData?.username || "admin",
@@ -378,11 +390,22 @@ const EmployeeForm = ({ data, add, close, userData, editMode }) => {
           }}
         >
           <form onSubmit={handleSubmit}>
-            <div className="modal-header">
-              <h5 className="modal-title">
+            <div className="modal-header d-flex align-items-center">
+              <h5 className="modal-title mb-0">
                 {editMode ? "Edit Employee" : "Create Employee"}
               </h5>
-              <button type="button" className="btn-close" onClick={close} />
+              <div className="d-flex align-items-center gap-2 ms-auto">
+                {editMode && onDeactivate && isActiveEmployee(data?.emp_status) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-danger"
+                    onClick={() => onDeactivate(data?.id)}
+                  >
+                    Deactivate Employee
+                  </button>
+                )}
+                <button type="button" className="btn-close" onClick={close} />
+              </div>
             </div>
 
             <div
@@ -568,6 +591,24 @@ const EmployeeForm = ({ data, add, close, userData, editMode }) => {
                     onChange={handleChange}
                     className="form-control"
                   />
+                </div>
+
+                <div className="col-md-4 mb-3">
+                  <label className="form-label">Payslip Required?</label>
+                  <select
+                    name="requiredPayslip"
+                    value={formData.requiredPayslip ? "Yes" : "No"}
+                    onChange={(e) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        requiredPayslip: e.target.value === "Yes",
+                      }))
+                    }
+                    className="form-select"
+                  >
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </select>
                 </div>
 
                 <div className="col-md-4 mb-3 d-flex align-items-end">
@@ -880,6 +921,7 @@ EmployeeForm.propTypes = {
   close: PropTypes.func.isRequired,
   userData: PropTypes.object,
   editMode: PropTypes.bool,
+  onDeactivate: PropTypes.func,
 };
 
 export default EmployeeForm;

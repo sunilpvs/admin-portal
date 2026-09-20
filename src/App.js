@@ -43,6 +43,7 @@ import NotFound404 from "./pages/error/404NotFound";
 
 
 import Employee from "./pages/employee/Employee";
+import Salary from "./pages/salary/Salary";
 import FinancialDefinition from "./pages/financialdefinition/FinancialDefinition";
 import Payroll from "./pages/payroll/Payroll";
 
@@ -114,8 +115,7 @@ const AppRoutes = () => (
 
 
             <Route path="/employee" element={<Employee />} />
-
-            <Route path="/employee" element={<Employee />} />
+            <Route path="/salary" element={<Salary />} />
 <Route path="/financial-definition" element={<FinancialDefinition />} />
 <Route path="/payroll" element={<Payroll />} />
 

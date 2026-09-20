@@ -78,6 +78,16 @@ const EmployeeViewModal = ({ employee, loading, close }) => {
                   <DetailField label="Exit Date" value={employee.exit_date} />
                   <DetailField label="M365" value={employee.m365} />
                   <DetailField label="Old Employee Code" value={employee.old_emp_code} />
+                  <DetailField
+                    label="Payslip Required"
+                    value={
+                      employee.required_payslip === true ||
+                      employee.required_payslip === 1 ||
+                      String(employee.required_payslip || "").toLowerCase() === "yes"
+                        ? "Yes"
+                        : "No"
+                    }
+                  />
                 </div>
 
                 <h5 className="border-bottom pb-2 mb-3 mt-4">Organization</h5>

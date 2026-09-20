@@ -41,6 +41,7 @@ import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
+import PaidOutlinedIcon from '@mui/icons-material/PaidOutlined';
 
 const Item = ({ title, to, icon, selected, setSelected }) => {
     const theme = useTheme();
@@ -286,6 +287,14 @@ const MyProSidebar = () => {
     selected={selected}
     setSelected={setSelected}
 />
+
+    <Item
+        title="Salary"
+        to="/salary"
+        icon={<PaidOutlinedIcon />}
+        selected={selected}
+        setSelected={setSelected}
+    />
 
     <Item
         title="Financial Definition"
