@@ -4,7 +4,6 @@ import { toast } from "react-hot-toast";
 import { saveAs } from "file-saver";
 import {
   downloadIncrementTemplate,
-  downloadSalaryTemplate,
   importSalaryExcel,
 } from "../../services/hr/salaryService";
 import SalaryImportReport from "./SalaryImportReport";
@@ -25,9 +24,15 @@ const isExcelFile = (file) => {
 };
 
 const getErrorMessage = (error, fallback) =>
-  error?.response?.data?.message || error?.response?.data?.error || fallback;
+  error?.response?.data?.message ||
+  error?.response?.data?.error ||
+  (error?.response?.data?.errors
+    ? typeof error.response.data.errors === "string"
+      ? error.response.data.errors
+      : JSON.stringify(error.response.data.errors)
+    : fallback);
 
-const SalaryImportModal = ({ importType, close, onImportComplete }) => {
+const SalaryImportModal = ({ close, onImportComplete }) => {
   const fileInputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -35,8 +40,7 @@ const SalaryImportModal = ({ importType, close, onImportComplete }) => {
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
   const [importResult, setImportResult] = useState(null);
 
-  const isIncrement = importType === "increments";
-  const title = isIncrement ? "Import Increments" : "Import Salaries";
+  const title = "Import Increments";
 
   const handleDownloadTemplate = async () => {
     if (isDownloadingTemplate) return;
@@ -45,9 +49,7 @@ const SalaryImportModal = ({ importType, close, onImportComplete }) => {
     const toastId = toast.loading("Downloading template...");
 
     try {
-      const { blob, filename, contentType } = isIncrement
-        ? await downloadIncrementTemplate()
-        : await downloadSalaryTemplate();
+      const { blob, filename, contentType } = await downloadIncrementTemplate();
 
       const file = new Blob([blob], {
         type:
@@ -116,7 +118,7 @@ const SalaryImportModal = ({ importType, close, onImportComplete }) => {
     setImportResult(null);
 
     try {
-      const result = await importSalaryExcel(importType, formData);
+      const result = await importSalaryExcel(formData);
 
       setImportResult(result);
       toast.success(result.message || "Data imported successfully.");
@@ -152,9 +154,8 @@ const SalaryImportModal = ({ importType, close, onImportComplete }) => {
           <div className="modal-body">
             <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
               <p className="text-muted mb-0">
-                Upload the filled Excel template to bulk{" "}
-                {isIncrement ? "create salary increments" : "create initial salaries"}
-                . Supported formats: <strong>.xlsx</strong>, <strong>.xls</strong>
+                Upload the filled Excel template to bulk create salary increments.
+                Supported formats: <strong>.xlsx</strong>, <strong>.xls</strong>
               </p>
               <button
                 type="button"
@@ -274,7 +275,6 @@ const SalaryImportModal = ({ importType, close, onImportComplete }) => {
 };
 
 SalaryImportModal.propTypes = {
-  importType: PropTypes.oneOf(["salaries", "increments"]).isRequired,
   close: PropTypes.func.isRequired,
   onImportComplete: PropTypes.func,
 };

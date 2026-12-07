@@ -34,6 +34,7 @@ import {QuestionMark} from "@mui/icons-material";
 import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
 
@@ -227,7 +228,7 @@ const MyProSidebar = () => {
     icon={<EventNoteOutlinedIcon />}
 >
     <Item
-        title="Leave Calendar"
+        title="Holiday Calendar"
         to="/leave-calendar"
         icon={<CalendarMonthOutlinedIcon />}
         selected={selected}
@@ -243,28 +244,28 @@ const MyProSidebar = () => {
     />
 
     <Item
-        title="Leave Definition"
-        to="/leave-definition"
-        icon={<AssignmentOutlinedIcon />}
+        title="Leave Reports & Balances"
+        to="/leave-reports-balances"
+        icon={<AssessmentOutlinedIcon />}
         selected={selected}
         setSelected={setSelected}
     />
 
     <Item
-  title="Leave Type"
-  to="/leave-type"
-  icon={<RequestQuoteOutlinedIcon />}
-  selected={selected}
-  setSelected={setSelected}
-/>
+        title="Leave Type"
+        to="/leave-type"
+        icon={<RequestQuoteOutlinedIcon />}
+        selected={selected}
+        setSelected={setSelected}
+    />
 
-<Item
-  title="Leave Policy"
-  to="/leave-policy"
-  icon={<RequestQuoteOutlinedIcon />}
-  selected={selected}
-  setSelected={setSelected}
-/>
+    <Item
+        title="Leave Policy"
+        to="/leave-policy"
+        icon={<RequestQuoteOutlinedIcon />}
+        selected={selected}
+        setSelected={setSelected}
+    />
 
     <Item
         title="Attendance"
@@ -297,6 +298,14 @@ const MyProSidebar = () => {
     />
 
     <Item
+        title="Salary Components"
+        to="/salary-components"
+        icon={<AccountBalanceWalletOutlinedIcon />}
+        selected={selected}
+        setSelected={setSelected}
+    />
+
+    <Item
         title="Financial Definition"
         to="/financial-definition"
         icon={<AccountBalanceWalletOutlinedIcon />}
@@ -308,6 +317,13 @@ const MyProSidebar = () => {
         title="Payroll"
         to="/payroll"
         icon={<PaymentsOutlinedIcon />}
+        selected={selected}
+        setSelected={setSelected}
+    />
+    <Item
+        title="Salary Advances"
+        to="/salary-advances"
+        icon={<RequestQuoteOutlinedIcon />}
         selected={selected}
         setSelected={setSelected}
     />

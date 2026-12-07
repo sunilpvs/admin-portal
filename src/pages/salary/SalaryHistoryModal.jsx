@@ -4,8 +4,24 @@ const formatCurrency = (value) => {
   if (value === null || value === undefined || value === "") return "—";
   const num = parseFloat(value);
   return Number.isFinite(num)
-    ? num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    ? `₹${num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     : value;
+};
+
+const getDifference = (salary) => {
+  const previous = Number.parseFloat(salary.previous_gross);
+  const revised = Number.parseFloat(salary.gross);
+  if (!Number.isFinite(previous) || !Number.isFinite(revised)) return null;
+  return revised - previous;
+};
+
+const formatDifference = (value) => {
+  if (value === null) return "—";
+  const sign = value >= 0 ? "+" : "-";
+  return `${sign}₹${Math.abs(value).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 };
 
 const MONTH_SHORT = [
@@ -34,7 +50,13 @@ const renderDate = (value) => {
 const REVISION_LABELS = {
   INITIAL: "Initial salary",
   INCREMENT: "Salary increment",
-  ADJUSTMENT: "Salary correction",
+  ADJUSTMENT: "Salary adjustment",
+};
+
+const REVISION_BADGES = {
+  INITIAL: "bg-secondary",
+  INCREMENT: "bg-success",
+  ADJUSTMENT: "bg-primary",
 };
 
 const SalaryHistoryModal = ({ loading, employee, salaries, close }) => {
@@ -65,35 +87,29 @@ const SalaryHistoryModal = ({ loading, employee, salaries, close }) => {
                   <thead className="table-dark">
                     <tr>
                       <th>Previous Gross</th>
-                      <th>Increment</th>
+                      <th>Difference</th>
                       <th>Revised Gross</th>
                       <th>Effective From</th>
                       <th>Effective To</th>
                       <th>Revision Type</th>
-                      <th>Status</th>
                       <th>Notes</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {salaries.map((salary, index) => (
-                      <tr
-                        key={index}
-                        className={salary.status_id === 1 ? "table-success" : ""}
-                      >
+                    {[...salaries]
+                      .sort((left, right) => String(right.effective_from || "").localeCompare(String(left.effective_from || "")))
+                      .map((salary, index) => (
+                      <tr key={salary.id || index} className={salary.effective_to == null ? "table-success" : ""}>
+                        <td>{formatCurrency(salary.previous_gross)}</td>
+                        <td>{formatDifference(getDifference(salary))}</td>
                         <td>{formatCurrency(salary.gross)}</td>
-                        <td>{formatCurrency(salary.increment)}</td>
-                        <td>{formatCurrency(salary.total_gross)}</td>
                         <td>{renderDate(salary.effective_from)}</td>
                         <td>{renderDate(salary.effective_to)}</td>
-                        <td>{REVISION_LABELS[salary.revision_type] || salary.revision_type}</td>
                         <td>
-                          <span
-                            className={`badge ${
-                              salary.status_id === 1 ? "bg-success" : "bg-secondary"
-                            }`}
-                          >
-                            {salary.status || (salary.status_id === 1 ? "ACTIVE" : "INACTIVE")}
+                          <span className={`badge px-2 py-1 ${REVISION_BADGES[salary.revision_type] || "bg-secondary"}`} style={{ fontSize: "0.85rem" }}>
+                            {REVISION_LABELS[salary.revision_type] || salary.revision_type || "—"}
                           </span>
+                          {salary.effective_to == null && <span className="badge px-2 py-1 bg-success ms-1" style={{ fontSize: "0.85rem" }}>Active</span>}
                         </td>
                         <td>{salary.notes || "—"}</td>
                       </tr>

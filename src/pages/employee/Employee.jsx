@@ -35,6 +35,7 @@ const getInitialFormData = () => ({
   employeeType: "Regular",
   joiningDate: new Date().toISOString().split("T")[0],
   exitDate: "",
+  monthlyGross: "",
   add1: "",
   add2: "",
   countryId: "",
@@ -79,6 +80,7 @@ const getFormDataFromEmployee = (employee) => ({
   employeeType: normalizeEmployeeType(employee.emp_type || employee.employeeType),
   joiningDate: employee.join_date || employee.joining_date || employee.joiningDate || "",
   exitDate: employee.exit_date || employee.exitDate || "",
+  monthlyGross: employee.monthly_gross ?? "",
   add1: employee.add1 || "",
   add2: employee.add2 || "",
   countryId: employee.country_id || employee.countryId || "",
@@ -131,6 +133,7 @@ const Employee = () => {
   const [viewEmployee, setViewEmployee] = useState(null);
   const [viewLoading, setViewLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [outstandingAdvances, setOutstandingAdvances] = useState(null);
 
   const fetchEmployees = useCallback(async (pageOverride, limitOverride) => {
     const activePage = pageOverride ?? page;
@@ -197,6 +200,18 @@ const Employee = () => {
       await fetchEmployees(1, limit);
     } catch (error) {
       console.error("Failed to deactivate employee:", error);
+      if (
+        error?.response?.status === 409 &&
+        Array.isArray(error?.response?.data?.outstanding_advances)
+      ) {
+        setOutstandingAdvances({
+          message:
+            error.response.data.error ||
+            "Employee has outstanding salary advances.",
+          advances: error.response.data.outstanding_advances,
+        });
+        return;
+      }
       const message =
         error?.response?.data?.error ||
         error?.response?.data?.message ||
@@ -374,6 +389,67 @@ const Employee = () => {
               loading={viewLoading}
               close={closeViewModal}
             />
+          )}
+
+          {outstandingAdvances && (
+            <div
+              className="modal d-block"
+              tabIndex="-1"
+              style={{ background: "rgba(0,0,0,0.5)", zIndex: 1055 }}
+            >
+              <div className="modal-dialog modal-dialog-centered">
+                <div className="modal-content">
+                  <div className="modal-header bg-light">
+                    <h5 className="modal-title text-danger">
+                      Employee Not Deactivated
+                    </h5>
+                    <button
+                      type="button"
+                      className="btn-close"
+                      onClick={() => setOutstandingAdvances(null)}
+                    />
+                  </div>
+                  <div className="modal-body">
+                    <p className="fw-semibold">
+                      {outstandingAdvances.message}
+                    </p>
+                    <div className="table-responsive">
+                      <table className="table table-bordered table-sm">
+                        <thead className="table-light">
+                          <tr>
+                            <th>Reference</th>
+                            <th>Status</th>
+                            <th>Principal</th>
+                            <th>Balance</th>
+                            <th>Advance Date</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {outstandingAdvances.advances.map((advance) => (
+                            <tr key={advance.id}>
+                              <td>{advance.advance_ref}</td>
+                              <td>{advance.status}</td>
+                              <td>{advance.original_principal}</td>
+                              <td>{advance.balance}</td>
+                              <td>{advance.advance_date}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div className="modal-footer bg-light">
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setOutstandingAdvances(null)}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
         </div>
       </div>

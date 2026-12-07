@@ -44,12 +44,14 @@ import NotFound404 from "./pages/error/404NotFound";
 
 import Employee from "./pages/employee/Employee";
 import Salary from "./pages/salary/Salary";
+import SalaryComponents from "./pages/salaryComponents/SalaryComponents";
 import FinancialDefinition from "./pages/financialdefinition/FinancialDefinition";
 import Payroll from "./pages/payroll/Payroll";
+import SalaryAdvances from "./pages/salary/SalaryAdvances";
 
 import LeaveCalendar from "./pages/leavecalendar/LeaveCalendar";
 import EmployeeLeaves from "./pages/employeeleaves/EmployeeLeaves";
-import LeaveDefinition from "./pages/leavedefinition/LeaveDefinition";
+import LeaveReportsAndBalances from "./pages/employeeleaves/LeaveReportsAndBalances";
 import LeaveType from "./pages/leavetype/LeaveType";
 import LeavePolicy from "./pages/leavepolicy/LeavePolicy";
 import Attendance from "./pages/attendance/Attendance";
@@ -116,17 +118,16 @@ const AppRoutes = () => (
 
             <Route path="/employee" element={<Employee />} />
             <Route path="/salary" element={<Salary />} />
+            <Route path="/salary-components" element={<SalaryComponents />} />
 <Route path="/financial-definition" element={<FinancialDefinition />} />
 <Route path="/payroll" element={<Payroll />} />
+<Route path="/salary-advances" element={<SalaryAdvances />} />
 
 <Route path="/leave-calendar" element={<LeaveCalendar />} />
 <Route path="/employee-leaves" element={<EmployeeLeaves />} />
-<Route path="/leave-definition" element={<LeaveDefinition />} />
+<Route path="/leave-reports-balances" element={<LeaveReportsAndBalances />} />
 <Route path="/leave-type" element={<LeaveType />} />
-<Route
-  path="/leave-policy"
-  element={<LeavePolicy />}
-/>
+<Route path="/leave-policy" element={<LeavePolicy />} />
 <Route path="/attendance" element={<Attendance />} />
         </Route>
 

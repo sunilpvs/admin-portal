@@ -4,12 +4,14 @@ import LeaveCalendarForm from "./LeaveCalendarForm";
 import LeaveCalendarTable from "./LeaveCalendarTable";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { toast } from "react-hot-toast";
+import { saveAs } from "file-saver";
 import {
   getPaginatedHolidays,
   addHoliday,
   updateHoliday,
   deleteHoliday,
   importHolidaysFromFile,
+  downloadHolidayTemplate,
 } from "../../services/hr/holidayCalendarService";
 
 const getErrorMessage = (error, fallback) =>
@@ -157,6 +159,17 @@ const LeaveCalendar = () => {
     }
   };
 
+  const handleDownloadTemplate = async () => {
+    try {
+      const { blob, filename } = await downloadHolidayTemplate();
+      saveAs(blob, filename);
+      toast.success("Holiday template downloaded successfully.");
+    } catch (error) {
+      console.error("Template download failed:", error);
+      toast.error(getErrorMessage(error, "Failed to download holiday template."));
+    }
+  };
+
   const handleSearchChange = (value) => {
     if (value !== searchTerm) {
       setSearchTerm(value);
@@ -182,6 +195,10 @@ const LeaveCalendar = () => {
         <div className="d-flex gap-2 mt-2">
           <button className="btn btn-primary" onClick={handleAdd}>
             + Add Holiday
+          </button>
+
+          <button className="btn btn-outline-primary" onClick={handleDownloadTemplate}>
+            Download Template
           </button>
 
           <label className="btn btn-success mb-0">

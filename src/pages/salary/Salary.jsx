@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
+import { saveAs } from "file-saver";
 import "bootstrap/dist/css/bootstrap.min.css";
 
 import SalaryTable from "./SalaryTable";
@@ -10,12 +11,19 @@ import SalaryImportModal from "./SalaryImportModal";
 import {
   createSalaryRevision,
   getActiveSalaries,
+  getActiveSalaryForEmployee,
   getSalaryHistory,
+  downloadIncrementTemplate,
 } from "../../services/hr/salaryService";
-import { getEmployees } from "../../services/hr/employeeService";
 
-const getErrorMessage = (error, fallback) =>
-  error?.response?.data?.error || error?.response?.data?.message || fallback;
+const getErrorMessage = (error, fallback) => {
+  const data = error?.response?.data;
+  if (data?.error || data?.message) return data.error || data.message;
+  if (data?.errors) {
+    return typeof data.errors === "string" ? data.errors : JSON.stringify(data.errors);
+  }
+  return fallback;
+};
 
 const Salary = () => {
   const [salaries, setSalaries] = useState([]);
@@ -25,12 +33,12 @@ const Salary = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const [employees, setEmployees] = useState([]);
-
-  const [formMode, setFormMode] = useState(null); // "initial" | "increment" | "adjustment"
+  const [formOpen, setFormOpen] = useState(false);
   const [activeSalary, setActiveSalary] = useState(null);
+  const [revisionLoading, setRevisionLoading] = useState(false);
 
-  const [importType, setImportType] = useState(null); // "salaries" | "increments"
+  const [importOpen, setImportOpen] = useState(false);
+  const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false);
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyEmployee, setHistoryEmployee] = useState(null);
@@ -61,36 +69,27 @@ const Salary = () => {
     fetchSalaries();
   }, [fetchSalaries]);
 
-  const fetchEmployeesForSelect = useCallback(async () => {
+  const handleCreateRevision = async (salary) => {
+    setRevisionLoading(true);
     try {
-      const response = await getEmployees(1, 1000);
-      setEmployees(response.employees || []);
+      const response = await getActiveSalaryForEmployee(salary.employee_id);
+      const currentSalary = response?.salary || response?.salaries?.[0] || response;
+      if (!currentSalary) {
+        toast.error("No active salary exists for this employee.");
+        return;
+      }
+      setActiveSalary(currentSalary);
+      setFormOpen(true);
     } catch (error) {
-      console.error("Failed to fetch employees:", error);
-      toast.error("Failed to load employee list");
+      console.error("Failed to load active salary:", error);
+      toast.error(getErrorMessage(error, "Failed to load the employee's active salary"));
+    } finally {
+      setRevisionLoading(false);
     }
-  }, []);
-
-  const handleOpenInitialForm = () => {
-    if (employees.length === 0) {
-      fetchEmployeesForSelect();
-    }
-    setActiveSalary(null);
-    setFormMode("initial");
-  };
-
-  const handleIncrement = (salary) => {
-    setActiveSalary(salary);
-    setFormMode("increment");
-  };
-
-  const handleAdjustment = (salary) => {
-    setActiveSalary(salary);
-    setFormMode("adjustment");
   };
 
   const closeForm = () => {
-    setFormMode(null);
+    setFormOpen(false);
     setActiveSalary(null);
   };
 
@@ -101,6 +100,10 @@ const Salary = () => {
       closeForm();
       setPage(1);
       await fetchSalaries(1, limit);
+      if (historyOpen && historyEmployee) {
+        const history = await getSalaryHistory(historyEmployee.employee_id);
+        setHistorySalaries(history.salaries || []);
+      }
     } catch (error) {
       console.error("Failed to save salary record:", error);
       toast.error(getErrorMessage(error, "Failed to save salary record"));
@@ -138,25 +141,44 @@ const Salary = () => {
   };
   const handleSearchChange = (newSearch) => setSearchTerm(newSearch);
 
+  const handleDownloadTemplate = async () => {
+    if (isDownloadingTemplate) return;
+
+    setIsDownloadingTemplate(true);
+    const toastId = toast.loading("Downloading template...");
+    try {
+      const { blob, filename, contentType } = await downloadIncrementTemplate();
+      saveAs(
+        new Blob([blob], {
+          type:
+            contentType ||
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }),
+        filename
+      );
+      toast.success("Template downloaded successfully", { id: toastId });
+    } catch (error) {
+      console.error("Template download failed:", error);
+      toast.error(getErrorMessage(error, "Failed to download template."), { id: toastId });
+    } finally {
+      setIsDownloadingTemplate(false);
+    }
+  };
+
   return (
     <div className="container-fluid mt-4">
       <div className="row justify-content-center">
         <div className="col-md-12">
           <div className="d-flex justify-content-end gap-2 mt-4 flex-wrap">
-            <button
-              className="btn btn-outline-success"
-              onClick={() => setImportType("salaries")}
-            >
-              Import Salaries
-            </button>
-            <button
-              className="btn btn-outline-success"
-              onClick={() => setImportType("increments")}
-            >
+            <button className="btn btn-outline-success" onClick={() => setImportOpen(true)}>
               Import Increments
             </button>
-            <button className="btn btn-primary" onClick={handleOpenInitialForm}>
-              + Add Initial Salary
+            <button
+              className="btn btn-outline-secondary"
+              onClick={handleDownloadTemplate}
+              disabled={isDownloadingTemplate}
+            >
+              {isDownloadingTemplate ? "Downloading..." : "Download Template"}
             </button>
           </div>
 
@@ -171,24 +193,21 @@ const Salary = () => {
             onLimitChange={handleLimitChange}
             onSearch={handleSearchChange}
             onHistory={handleHistory}
-            onIncrement={handleIncrement}
-            onAdjustment={handleAdjustment}
+            onCreateRevision={handleCreateRevision}
+            revisionLoading={revisionLoading}
           />
 
-          {formMode && (
+          {formOpen && (
             <SalaryForm
-              mode={formMode}
-              employees={employees}
               activeSalary={activeSalary}
               onSubmit={handleFormSubmit}
               close={closeForm}
             />
           )}
 
-          {importType && (
+          {importOpen && (
             <SalaryImportModal
-              importType={importType}
-              close={() => setImportType(null)}
+              close={() => setImportOpen(false)}
               onImportComplete={() => fetchSalaries(1, limit)}
             />
           )}

@@ -59,6 +59,19 @@ export const getActivePaginatedEmployees = async (page, limit) => {
     }
 };
 
+export const searchActiveEmployees = async (search, entityId) => {
+    const response = await axiosInstance.get('api/hr/employee', {
+        params: {
+            search: String(search || '').trim(),
+            limit: 20,
+            ...(entityId !== undefined && entityId !== null && String(entityId).trim() !== ''
+                ? { entity_id: entityId }
+                : {}),
+        },
+    });
+    return response.data;
+};
+
 export const getEmployeeById = async (id) => {
     try {
         const response = await axiosInstance.get(`api/hr/employee?id=${id}`);

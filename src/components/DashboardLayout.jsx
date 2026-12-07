@@ -7,7 +7,7 @@ const DashboardLayout = () => {
     return (
         <>
             <MyProSidebarProvider>
-                <div style={{ height: "100%", width: "100%" }}>
+                <div style={{ height: "100%", flex: "1 1 0%", minWidth: 0 }}>
                     <main>
                         <Topbar />
                             <Outlet />

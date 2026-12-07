@@ -50,12 +50,12 @@ export const editLeaveType = async (id, payload) => {
     }
 }
 
-export const deleteLeaveType = async (id) => {
-    try {
-        const response = await axiosInstance.delete(`api/lms/leave-type/delete.php?id=${id}`);
-        return response.data;
-    } catch (error) {
-        console.error('Error deleting leave type:', error);
-        throw error;
-    }
-}
+// export const deleteLeaveType = async (id) => {
+//     try {
+//         const response = await axiosInstance.delete(`api/lms/leave-type/delete.php?id=${id}`);
+//         return response.data;
+//     } catch (error) {
+//         console.error('Error deleting leave type:', error);
+//         throw error;
+//     }
+// }

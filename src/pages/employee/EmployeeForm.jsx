@@ -66,6 +66,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
     employeeType: "Regular",
     joiningDate: today,
     exitDate: "",
+    monthlyGross: "",
     add1: "",
     add2: "",
     countryId: "",
@@ -119,6 +120,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
         employeeType: normalizeEmployeeType(data.employeeType || data.emp_type),
         joiningDate: data.joiningDate || data.join_date || data.joining_date || today,
         exitDate: data.exitDate || "",
+        monthlyGross: data.monthlyGross ?? data.monthly_gross ?? "",
         add1: data.add1 || "",
         add2: data.add2 || "",
         countryId: data.countryId || data.country_id || "",
@@ -282,6 +284,11 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
       return;
     }
 
+    if (!editMode && !/^\d+(\.\d{1,2})?$/.test(formData.monthlyGross)) {
+      toast.error("Monthly Gross is required and may have up to 2 decimal places");
+      return;
+    }
+
     if (formData.m365Required && !formData.domain) {
       toast.error("Please select a domain for the Official Email");
       return;
@@ -356,6 +363,10 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
       module: "Human Resource Management",
       username: userData?.user_name || userData?.username || "admin",
     };
+
+    if (!editMode) {
+      payload.monthly_gross = Number(formData.monthlyGross);
+    }
 
     add(payload);
   };
@@ -781,6 +792,34 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <h5 className="border-bottom pb-2 mb-3 mt-4">Salary Details</h5>
+
+              <div className="row">
+                <div className="col-md-4 mb-3">
+                  <label className="form-label">Monthly Gross</label>
+                  <input
+                    type="text"
+                    name="monthlyGross"
+                    value={formData.monthlyGross}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      if (/^\d*(\.\d{0,2})?$/.test(value)) {
+                        setFormData((prev) => ({ ...prev, monthlyGross: value }));
+                      }
+                    }}
+                    className="form-control"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    pattern="^\d+(\.\d{1,2})?$"
+                    required={!editMode}
+                    readOnly={editMode}
+                  />
+                  {!editMode && (
+                    <div className="form-text">Enter a value with up to 2 decimal places.</div>
+                  )}
                 </div>
               </div>
 

@@ -7,8 +7,24 @@ const formatCurrency = (value) => {
   if (value === null || value === undefined || value === "") return "—";
   const num = parseFloat(value);
   return Number.isFinite(num)
-    ? num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    ? `₹${num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     : value;
+};
+
+const getDifference = (salary) => {
+  const previous = Number.parseFloat(salary.previous_gross);
+  const revised = Number.parseFloat(salary.gross);
+  if (!Number.isFinite(previous) || !Number.isFinite(revised)) return null;
+  return revised - previous;
+};
+
+const formatDifference = (value) => {
+  if (value === null) return "—";
+  const sign = value >= 0 ? "+" : "-";
+  return `${sign}₹${Math.abs(value).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 };
 
 const MONTH_SHORT = [
@@ -45,8 +61,8 @@ function SalaryTable({
   onLimitChange,
   onSearch,
   onHistory,
-  onIncrement,
-  onAdjustment,
+  onCreateRevision,
+  revisionLoading,
 }) {
   const filteredSalaries = useMemo(() => {
     const search = searchTerm.toLowerCase().trim();
@@ -148,11 +164,10 @@ function SalaryTable({
                 <th>Employee Code</th>
                 <th>Employee Name</th>
                 <th>Previous Gross</th>
-                <th>Increment</th>
-                <th>New Gross</th>
+                <th>Difference</th>
+                <th>Revised Gross</th>
                 <th>Effective From</th>
                 <th>Revision Type</th>
-                <th>Status</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -160,14 +175,14 @@ function SalaryTable({
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="10" className="text-muted">
+                  <td colSpan="9" className="text-muted">
                     Loading salaries...
                   </td>
                 </tr>
               ) : filteredSalaries.length === 0 ? (
                 <tr>
-                  <td colSpan="10" className="text-muted">
-                    No active salary records found.
+                  <td colSpan="9" className="text-muted">
+                    No salary records found.
                   </td>
                 </tr>
               ) : (
@@ -176,16 +191,11 @@ function SalaryTable({
                     <td>{startIndex + index + 1}</td>
                     <td>{salary.emp_code || "—"}</td>
                     <td>{salary.employee_name || "—"}</td>
+                    <td>{formatCurrency(salary.previous_gross)}</td>
+                    <td>{formatDifference(getDifference(salary))}</td>
                     <td>{formatCurrency(salary.gross)}</td>
-                    <td>{formatCurrency(salary.increment)}</td>
-                    <td>{formatCurrency(salary.total_gross)}</td>
                     <td>{renderDate(salary.effective_from)}</td>
                     <td>{salary.revision_type || "—"}</td>
-                    <td>
-                      <span className="badge bg-success">
-                        {salary.status || "ACTIVE"}
-                      </span>
-                    </td>
                     <td>
                       <div className="d-flex gap-2 justify-content-center flex-wrap">
                         <button
@@ -197,20 +207,12 @@ function SalaryTable({
                         </button>
                         <button
                           type="button"
-                          className="btn btn-sm btn-outline-success"
-                          onClick={() => onIncrement(salary)}
+                          className="btn btn-sm btn-outline-primary"
+                          onClick={() => onCreateRevision(salary)}
+                          disabled={revisionLoading}
                         >
-                          + Increment
+                          Create Revision
                         </button>
-                        {salary.revision_type === "INITIAL" && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-primary"
-                            onClick={() => onAdjustment(salary)}
-                          >
-                            Adjust
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -222,7 +224,7 @@ function SalaryTable({
 
         <div className="d-flex justify-content-between align-items-center mt-3">
           <span className="text-body">
-            Showing {filteredSalaries.length} of {total} employees
+            Showing {filteredSalaries.length} of {total} salary records
           </span>
 
           <div>
@@ -271,8 +273,8 @@ SalaryTable.propTypes = {
   onLimitChange: PropTypes.func.isRequired,
   onSearch: PropTypes.func.isRequired,
   onHistory: PropTypes.func.isRequired,
-  onIncrement: PropTypes.func.isRequired,
-  onAdjustment: PropTypes.func.isRequired,
+  onCreateRevision: PropTypes.func.isRequired,
+  revisionLoading: PropTypes.bool,
 };
 
 export default SalaryTable;

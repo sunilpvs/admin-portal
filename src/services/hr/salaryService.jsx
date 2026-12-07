@@ -1,6 +1,7 @@
 import axiosInstance from '../../utils/axiosInstance';
 
 const SALARY_API = 'api/hr/salary-api.php';
+const SALARY_TEMPLATE_API = 'api/hr/salary';
 
 // Get paginated active salaries (one row per employee - list/dashboard view)
 export const getActiveSalaries = async (page = 1, limit = 10) => {
@@ -38,7 +39,7 @@ export const getActiveSalaryForEmployee = async (employeeId) => {
     }
 };
 
-// Create an INITIAL, INCREMENT, or ADJUSTMENT salary revision
+// Create an INCREMENT or ADJUSTMENT salary revision.
 export const createSalaryRevision = async (payload) => {
     try {
         const response = await axiosInstance.post(SALARY_API, payload);
@@ -58,21 +59,9 @@ const getTemplateFilename = (response, fallback) => {
     return fallback;
 };
 
-// Download the initial salary import template
-export const downloadSalaryTemplate = async () => {
-    const response = await axiosInstance.get(`${SALARY_API}?download-salary-template=true`, {
-        responseType: 'blob',
-    });
-    return {
-        blob: response.data,
-        filename: getTemplateFilename(response, 'Salary_Template.xlsx'),
-        contentType: response.headers['content-type'],
-    };
-};
-
 // Download the increment import template
 export const downloadIncrementTemplate = async () => {
-    const response = await axiosInstance.get(`${SALARY_API}?download-increments-template=true`, {
+    const response = await axiosInstance.get(`${SALARY_TEMPLATE_API}?download-increments-template=true`, {
         responseType: 'blob',
     });
     return {
@@ -82,9 +71,9 @@ export const downloadIncrementTemplate = async () => {
     };
 };
 
-// Import salaries (import-type = 'salaries') or increments (import-type = 'increments')
-export const importSalaryExcel = async (importType, formData) => {
-    formData.append('import-type', importType);
+// Import increment revisions only.
+export const importSalaryExcel = async (formData) => {
+    formData.append('import-type', 'increments');
     try {
         const response = await axiosInstance.post(SALARY_API, formData, {
             headers: { 'Content-Type': 'multipart/form-data' },

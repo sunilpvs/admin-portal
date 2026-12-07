@@ -1,51 +1,121 @@
-import { useState } from "react";
-import LeaveTypeForm from "./LeaveTypeForm";
-import LeaveTypeTable from "./LeaveTypeTable";
+import { useEffect, useState } from "react";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { toast } from "react-hot-toast";
+import LeaveTypeForm from "./LeaveTypeForm";
+import LeaveTypeTable from "./LeaveTypeTable";
+import {
+  getLeaveTypes,
+  addLeaveType,
+  editLeaveType,
+} from "../../services/hr/leaveTypeService";
+
+const VALID_NAME_REGEX = /^[A-Za-z0-9 ]+$/;
 
 const LeaveType = () => {
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
-
+  const [loading, setLoading] = useState(false);
   const [openForm, setOpenForm] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [selectedLeaveType, setSelectedLeaveType] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-const [page, setPage] = useState(1);
-const [limit, setLimit] = useState(10);
+  const fetchLeaveTypes = async () => {
+    setLoading(true);
+    try {
+      const response = await getLeaveTypes();
+      setLeaveTypes(Array.isArray(response?.data) ? response.data : []);
+    } catch (error) {
+      const message = error?.response?.data?.error || "Failed to load leave types.";
+      toast.error(message);
+      setLeaveTypes([]);
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  useEffect(() => {
+    fetchLeaveTypes();
+  }, []);
 
-  const handleSubmit = (formData) => {
-    if (editMode) {
-      setLeaveTypes(
-        leaveTypes.map((item) =>
-          item.id === formData.id ? formData : item
-        )
-      );
-      toast.success("Leave Type Updated");
-    } else {
-      setLeaveTypes([
-        ...leaveTypes,
-        {
-          ...formData,
-          id: Date.now(),
-        },
-      ]);
-      toast.success("Leave Type Added");
+  const validateLeaveType = (name, description) => {
+    const trimmedName = (name || "").trim();
+    const trimmedDescription = (description || "").trim();
+
+    if (!trimmedName) {
+      return "Leave type name is required.";
     }
 
-    setOpenForm(false);
-    setEditMode(false);
-    setSelectedLeaveType(null);
+    if (!VALID_NAME_REGEX.test(trimmedName)) {
+      return "Leave type name must contain only letters, digits, and spaces.";
+    }
+
+    if (!trimmedDescription) {
+      return "Description is required.";
+    }
+
+    if (!VALID_NAME_REGEX.test(trimmedDescription)) {
+      return "Description must contain only letters, digits, and spaces.";
+    }
+
+    return "";
   };
 
-  const handleDelete = (id) => {
-    setLeaveTypes(
-      leaveTypes.filter((item) => item.id !== id)
-    );
-    toast.success("Leave Type Deleted");
+  const handleSubmit = async (formData) => {
+    const payload = {
+      leave_type_name: (formData?.leave_type_name || "").trim(),
+      description: (formData?.description || "").trim(),
+    };
+
+    const validationMessage = validateLeaveType(payload.leave_type_name, payload.description);
+    if (validationMessage) {
+      toast.error(validationMessage);
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      let response;
+      if (editMode) {
+        response = await editLeaveType(formData.id, payload);
+      } else {
+        response = await addLeaveType(payload);
+      }
+
+      toast.success(response?.message || (editMode ? "Leave type updated successfully." : "Leave type created successfully."));
+      setOpenForm(false);
+      setEditMode(false);
+      setSelectedLeaveType(null);
+      await fetchLeaveTypes();
+    } catch (error) {
+      const message = error?.response?.data?.error || "Failed to save leave type.";
+      toast.error(message);
+      if (error?.response?.status === 404) {
+        await fetchLeaveTypes();
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  // const handleDelete = async (id) => {
+  //   if (!window.confirm("This leave type may be referenced by leave policies. Do you want to continue?")) {
+  //     return;
+  //   }
+
+  //   try {
+  //     const response = await deleteLeaveType(id);
+  //     toast.success(response?.message || "Leave type deleted successfully.");
+  //     await fetchLeaveTypes();
+  //   } catch (error) {
+  //     const message = error?.response?.data?.error || "Failed to delete leave type.";
+  //     toast.error(message);
+  //     if (error?.response?.status === 404) {
+  //       await fetchLeaveTypes();
+  //     }
+  //   }
+  // };
 
   const handleEdit = (data) => {
     setSelectedLeaveType(data);
@@ -65,20 +135,17 @@ const [limit, setLimit] = useState(10);
 
   return (
     <div className="container mt-4">
-
-      <button
-        className="btn btn-primary float-end mb-3"
-        onClick={handleAdd}
-      >
+      <button className="btn btn-primary float-end mb-3" onClick={handleAdd}>
         + Add Leave Type
       </button>
 
       <LeaveTypeTable
         leaveTypes={leaveTypes}
-        deleteLeaveType={handleDelete}
+        // deleteLeaveType={handleDelete}
         editLeaveType={handleEdit}
         searchTerm={searchTerm}
         onSearch={setSearchTerm}
+        loading={loading}
       />
 
       {openForm && (
@@ -87,6 +154,7 @@ const [limit, setLimit] = useState(10);
           add={handleSubmit}
           close={() => setOpenForm(false)}
           editMode={editMode}
+          isSubmitting={isSubmitting}
         />
       )}
     </div>

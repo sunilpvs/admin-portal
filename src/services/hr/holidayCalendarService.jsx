@@ -75,3 +75,29 @@ export const deleteHoliday = async (id) => {
     throw error;
   }
 };
+
+const getTemplateFilename = (response, fallback) => {
+  const contentDisposition = response?.headers?.['content-disposition'];
+  if (contentDisposition) {
+    const match = contentDisposition.match(/filename\s*=\s*"?([^";]+)"?/i);
+    if (match?.[1]) return match[1];
+  }
+  return fallback;
+};
+
+export const downloadHolidayTemplate = async () => {
+  try {
+    const response = await axiosInstance.get('api/hr/holiday-calendar?download-template=true', {
+      responseType: 'blob',
+    });
+
+    return {
+      blob: response.data,
+      filename: getTemplateFilename(response, 'Holiday_Calendar_Template.xlsx'),
+      contentType: response.headers['content-type'],
+    };
+  } catch (error) {
+    console.error('Error downloading holiday template:', error);
+    throw error;
+  }
+};

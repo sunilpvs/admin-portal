@@ -76,6 +76,7 @@ const EmployeeViewModal = ({ employee, loading, close }) => {
                   <DetailField label="Employee Type" value={employee.emp_type} />
                   <DetailField label="Joining Date" value={employee.joining_date} />
                   <DetailField label="Exit Date" value={employee.exit_date} />
+                  <DetailField label="Monthly Gross" value={employee.monthly_gross} />
                   <DetailField label="M365" value={employee.m365} />
                   <DetailField label="Old Employee Code" value={employee.old_emp_code} />
                   <DetailField
