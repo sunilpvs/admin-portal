@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import EmployeeForm from "./EmployeeForm";
 import EmployeeTable from "./EmployeeTable";
@@ -20,6 +20,7 @@ import {
   getEmployeeById,
   getEmployees,
   updateEmployee,
+  updateTdsApplicability,
 } from "../../services/hr/employeeService";
 
 const getInitialFormData = () => ({
@@ -55,6 +56,7 @@ const getInitialFormData = () => ({
   domain: "",
   oldEmpCode: "",
   requiredPayslip: false,
+  tdsApplicable: false,
 });
 
 const normalizeEmployeeType = (employeeType) => {
@@ -68,6 +70,7 @@ const normalizeEmployeeType = (employeeType) => {
 const getFormDataFromEmployee = (employee) => ({
   id: employee.id || employee.employee_id || "",
   emp_status: employee.emp_status,
+  tdsApplicable: employee.tds_applicable === true || employee.tds_applicable === 1 || employee.tds_applicable === "1",
   entityId: employee.entity_id || employee.entityId || "",
   departmentId: employee.department_id || employee.departmentId || "",
   designationId: employee.designation_id || employee.designationId || "",
@@ -134,6 +137,11 @@ const Employee = () => {
   const [viewLoading, setViewLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [outstandingAdvances, setOutstandingAdvances] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [editLoading, setEditLoading] = useState(false);
+  const lastSavedPayload = useRef(null);
+  const editRequest = useRef(0);
 
   const fetchEmployees = useCallback(async (pageOverride, limitOverride) => {
     const activePage = pageOverride ?? page;
@@ -159,39 +167,100 @@ const Employee = () => {
     fetchEmployees();
   }, [fetchEmployees]);
 
-  const handleSubmit = async (payload) => {
+  const handleSubmit = async (payload, tds) => {
+    setSaving(true);
+    setSaveError("");
+    const errorMessage = (error) =>
+      error?.response?.data?.error || error?.response?.data?.message || "Request failed";
+
     try {
-      const result = editMode
-        ? await updateEmployee(selectedEmployee.id, payload)
-        : await addEmployee(payload);
-      toast.success(
-        result.message ||
-          (editMode
-            ? "Employee record updated successfully"
-            : "Employee record added successfully")
-      );
+      if (!editMode) {
+        try {
+          const result = await addEmployee(payload);
+          toast.success(result.message || "Employee record added successfully");
+          if (tds.applicable) {
+            toast("New employees default to No. Open the new employee and update TDS applicability separately.", { duration: 10000 });
+          }
+          setOpenForm(false);
+          setSelectedEmployee(null);
+          setPage(1);
+          await fetchEmployees(1, limit);
+        } catch (error) {
+          const message = `Employee creation failed: ${errorMessage(error)}`;
+          setSaveError(message);
+          toast.error(message);
+        }
+        return;
+      }
+
+      const serializedPayload = JSON.stringify(payload);
+      let employeeError = null;
+      let tdsError = null;
+      let tdsSaved = false;
+      const employeeUpdateNeeded = tds.employeeChanged || lastSavedPayload.current !== null || !tds.changed;
+      if (employeeUpdateNeeded && lastSavedPayload.current !== serializedPayload) {
+        try {
+          await updateEmployee(selectedEmployee.id, payload);
+          lastSavedPayload.current = serializedPayload;
+        } catch (error) {
+          employeeError = errorMessage(error);
+        }
+      }
+      if (tds.changed) {
+        try {
+          await updateTdsApplicability(selectedEmployee.id, tds.applicable, tds.reason);
+          tdsSaved = true;
+        } catch (error) {
+          tdsError = errorMessage(error);
+        }
+      }
+      if (employeeError || tdsError) {
+        const messages = [];
+        if (employeeUpdateNeeded) {
+          messages.push(employeeError ? `Employee update failed: ${employeeError}` : "Employee details saved.");
+        }
+        if (tds.changed) {
+          messages.push(tdsError ? `TDS applicability update failed: ${tdsError}` : "TDS applicability saved.");
+        }
+        messages.push("Your entries are preserved. Correct the error and retry.");
+        const message = messages.join(" ");
+        setSaveError(message);
+        toast.error(message);
+        return { tdsSaved };
+      }
+
+      toast.success(employeeUpdateNeeded ? "Employee record updated successfully" : "TDS applicability updated successfully");
       setOpenForm(false);
       setSelectedEmployee(null);
       setEditMode(false);
       setPage(1);
       await fetchEmployees(1, limit);
-    } catch (error) {
-      console.error("Submit failed:", error);
-      const message =
-        error?.response?.data?.error ||
-        error?.response?.data?.message ||
-        "Failed to save employee";
-      toast.error(message);
+      return { tdsSaved };
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDeactivate = async (id) => {
-    if (!window.confirm("Are you sure you want to deactivate this employee?")) {
+    const exitDate = window.prompt(
+      "Enter the employee exit date (YYYY-MM-DD):",
+      selectedEmployee?.exitDate ||
+        selectedEmployee?.exit_date ||
+        new Date().toISOString().slice(0, 10)
+    );
+    if (!exitDate) {
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(exitDate.trim())) {
+      toast.error("Exit date must use YYYY-MM-DD format");
+      return;
+    }
+    if (!window.confirm(`Deactivate this employee effective ${exitDate.trim()}?`)) {
       return;
     }
 
     try {
-      const result = await deactivateEmployee(id);
+      const result = await deactivateEmployee(id, exitDate.trim());
       toast.success(result.message || "Employee deactivated successfully");
       setOpenForm(false);
       setSelectedEmployee(null);
@@ -200,15 +269,13 @@ const Employee = () => {
       await fetchEmployees(1, limit);
     } catch (error) {
       console.error("Failed to deactivate employee:", error);
-      if (
-        error?.response?.status === 409 &&
-        Array.isArray(error?.response?.data?.outstanding_advances)
-      ) {
+      if (error?.response?.status === 409) {
         setOutstandingAdvances({
           message:
             error.response.data.error ||
-            "Employee has outstanding salary advances.",
-          advances: error.response.data.outstanding_advances,
+            "Employee has outstanding offboarding requirements.",
+          advances: error.response.data.outstanding_advances || [],
+          tds: error.response.data.tds_reconciliation || null,
         });
         return;
       }
@@ -221,12 +288,16 @@ const Employee = () => {
   };
 
   const handleAdd = () => {
+    editRequest.current += 1;
+    setEditLoading(false);
+    lastSavedPayload.current = null;
+    setSaveError("");
     setSelectedEmployee(getInitialFormData());
     setEditMode(false);
     setOpenForm(true);
   };
 
-  const handleEdit = (id) => {
+  const handleEdit = async (id) => {
     const employee = employees.find(
       (item) => String(item.id || item.employee_id) === String(id)
     );
@@ -236,29 +307,30 @@ const Employee = () => {
       return;
     }
 
-    setSelectedEmployee(getFormDataFromEmployee(employee));
-    setEditMode(true);
-    setOpenForm(true);
-
-    getEmployeeById(id)
-      .then((employeeDetails) => {
-        if (!employeeDetails) return;
-
-        setSelectedEmployee((currentEmployee) => {
-          if (String(currentEmployee?.id) !== String(id)) {
-            return currentEmployee;
-          }
-
-            return getFormDataFromEmployee({
-              ...employeeDetails,
-              emp_status: employeeDetails.emp_status ?? currentEmployee.emp_status,
-            });
-        });
-      })
-      .catch((error) => {
-        console.error("Failed to fetch employee details for editing:", error);
-        toast.error("Failed to refresh employee details");
-      });
+    const request = ++editRequest.current;
+    setEditLoading(true);
+    try {
+      const employeeDetails = await getEmployeeById(id);
+      if (request !== editRequest.current) return;
+      if (!employeeDetails || ![true, false, 1, 0, "1", "0"].includes(employeeDetails.tds_applicable)) {
+        toast.error("Employee details or TDS applicability could not be loaded.");
+        return;
+      }
+      lastSavedPayload.current = null;
+      setSaveError("");
+      setSelectedEmployee(getFormDataFromEmployee({
+        ...employeeDetails,
+        emp_status: employeeDetails.emp_status ?? employee.emp_status,
+      }));
+      setEditMode(true);
+      setOpenForm(true);
+    } catch (error) {
+      if (request !== editRequest.current) return;
+      console.error("Failed to fetch employee details for editing:", error);
+      toast.error(error?.response?.data?.error || "Failed to load employee details");
+    } finally {
+      if (request === editRequest.current) setEditLoading(false);
+    }
   };
 
   const handleView = async (id) => {
@@ -298,6 +370,9 @@ const Employee = () => {
   };
 
   const closeForm = () => {
+    editRequest.current += 1;
+    lastSavedPayload.current = null;
+    setSaveError("");
     setOpenForm(false);
     setSelectedEmployee(null);
     setEditMode(false);
@@ -333,6 +408,7 @@ const Employee = () => {
       <div className="row justify-content-center">
         <div className="col-md-12">
           <div className="d-flex justify-content-end gap-2 mt-4 flex-wrap">
+            {editLoading && <span role="status">Loading employee details...</span>}
             <button
               className="btn btn-outline-success"
               onClick={() => setOpenImportModal(true)}
@@ -373,6 +449,8 @@ const Employee = () => {
               userData={userData}
               editMode={editMode}
               onDeactivate={handleDeactivate}
+              saving={saving}
+              saveError={saveError}
             />
           )}
 
@@ -413,6 +491,16 @@ const Employee = () => {
                     <p className="fw-semibold">
                       {outstandingAdvances.message}
                     </p>
+                    {outstandingAdvances.tds && (
+                      <div className="alert alert-warning">
+                        <strong>TDS reconciliation required:</strong>{" "}
+                        {outstandingAdvances.tds.message}
+                        {outstandingAdvances.tds.exit_period && (
+                          <> Through {outstandingAdvances.tds.exit_period}.</>
+                        )}
+                      </div>
+                    )}
+                    {outstandingAdvances.advances.length > 0 && (
                     <div className="table-responsive">
                       <table className="table table-bordered table-sm">
                         <thead className="table-light">
@@ -437,6 +525,7 @@ const Employee = () => {
                         </tbody>
                       </table>
                     </div>
+                    )}
                   </div>
                   <div className="modal-footer bg-light">
                     <button

@@ -74,7 +74,7 @@ export const searchActiveEmployees = async (search, entityId) => {
 
 export const getEmployeeById = async (id) => {
     try {
-        const response = await axiosInstance.get(`api/hr/employee?id=${id}`);
+        const response = await axiosInstance.get(`api/hr/employee-api.php?id=${id}`);
         return extractEmployeeFromResponse(response.data);
     } catch (error) {
         console.error('Error fetching employee with the given id: ', error);
@@ -102,14 +102,25 @@ export const updateEmployee = async (id, payload) => {
     }
 };
 
-export const deactivateEmployee = async (id) => {
+export const deactivateEmployee = async (id, exitDate) => {
     try {
-        const response = await axiosInstance.post(`api/hr/employee?id=${id}&action=deactivate`);
+        const response = await axiosInstance.post(
+            `api/hr/employee?id=${id}&action=deactivate`,
+            { exit_date: exitDate }
+        );
         return response.data;
     } catch (error) {
         console.error('Error deactivating employee:', error);
         throw error;
     }
+};
+
+export const updateTdsApplicability = async (id, tdsApplicable, reason) => {
+    const response = await axiosInstance.put(
+        `api/hr/employee-api.php?action=update-tds-applicable&id=${id}`,
+        { tds_applicable: tdsApplicable, reason }
+    );
+    return response.data;
 };
 
 export const importEmployeesFromExcel = async (formData) => {

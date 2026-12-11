@@ -55,6 +55,8 @@ import LeaveReportsAndBalances from "./pages/employeeleaves/LeaveReportsAndBalan
 import LeaveType from "./pages/leavetype/LeaveType";
 import LeavePolicy from "./pages/leavepolicy/LeavePolicy";
 import Attendance from "./pages/attendance/Attendance";
+import TdsDeductions from "./pages/tds/TdsDeductions";
+import VariableComponents from "./pages/variableComponents/VariableComponents";
 
 
 const App = () => {
@@ -129,6 +131,8 @@ const AppRoutes = () => (
 <Route path="/leave-type" element={<LeaveType />} />
 <Route path="/leave-policy" element={<LeavePolicy />} />
 <Route path="/attendance" element={<Attendance />} />
+<Route path="/tds-deductions" element={<TdsDeductions />} />
+<Route path="/variable-components" element={<VariableComponents />} />
         </Route>
 
         {/* Catch-all */}

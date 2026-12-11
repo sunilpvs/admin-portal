@@ -327,6 +327,20 @@ const MyProSidebar = () => {
         selected={selected}
         setSelected={setSelected}
     />
+    <Item
+        title="TDS Deductions"
+        to="/tds-deductions"
+        icon={<AccountBalanceWalletOutlinedIcon />}
+        selected={selected}
+        setSelected={setSelected}
+    />
+    <Item
+        title="Variable Components"
+        to="/variable-components"
+        icon={<PaymentsOutlinedIcon />}
+        selected={selected}
+        setSelected={setSelected}
+    />
 </SubMenu>
 
 {/* Master Data */}

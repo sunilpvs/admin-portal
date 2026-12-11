@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { toast } from "react-hot-toast";
 
@@ -50,7 +50,7 @@ const isActiveEmployee = (status) =>
   String(status || "").trim().toLowerCase() === "1" ||
   String(status || "").trim().toLowerCase() === "active";
 
-const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) => {
+const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate, saving, saveError }) => {
   const today = new Date().toISOString().split("T")[0];
 
   const [formData, setFormData] = useState({
@@ -100,12 +100,19 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
   const [emailCheckStatus, setEmailCheckStatus] = useState(null);
   const [isCheckingEmail, setIsCheckingEmail] = useState(false);
   const [initialOfficialEmail, setInitialOfficialEmail] = useState("");
+  const initialTdsApplicable = data?.tdsApplicable === true || data?.tds_applicable === true ||
+    data?.tds_applicable === 1 || data?.tds_applicable === "1";
+  const [tdsApplicable, setTdsApplicable] = useState(initialTdsApplicable);
+  const [savedTdsApplicable, setSavedTdsApplicable] = useState(initialTdsApplicable);
+  const [tdsReason, setTdsReason] = useState("");
+  const [formReady, setFormReady] = useState(false);
+  const initialFormData = useRef(null);
 
   useEffect(() => {
     if (data) {
       const officialEmail = data.email || "";
       setInitialOfficialEmail(officialEmail);
-      setFormData({
+      const initialData = {
         entityId: data.entityId || data.entity_id || "",
         departmentId: data.departmentId || data.department_id || "",
         designationId: data.designationId || data.designation_id || "",
@@ -153,7 +160,10 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
           data.requiredPayslip === true ||
           data.requiredPayslip === 1 ||
           String(data.required_payslip ?? data.requiredPayslip ?? "").toLowerCase() === "yes",
-      });
+      };
+      initialFormData.current = initialData;
+      setFormData(initialData);
+      setFormReady(true);
     }
 
     fetchDropdowns();
@@ -260,8 +270,14 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
     formData.m365Required &&
     (emailCheckStatus === "exists" || isCheckingEmail);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+
+    const tdsChanged = editMode && tdsApplicable !== savedTdsApplicable;
+    if (tdsChanged && !tdsReason.trim()) {
+      toast.error("A reason is required to change TDS applicability");
+      return;
+    }
 
     if (formData.employeeType === "Contract" && !formData.exitDate) {
       toast.error("Exit Date is required for Contract employees");
@@ -368,7 +384,15 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
       payload.monthly_gross = Number(formData.monthlyGross);
     }
 
-    add(payload);
+    const result = await add(payload, {
+      applicable: tdsApplicable,
+      changed: tdsChanged,
+      reason: tdsReason.trim(),
+      employeeChanged: editMode && JSON.stringify(formData) !== JSON.stringify(initialFormData.current),
+    });
+    if (result?.tdsSaved) {
+      setSavedTdsApplicable(tdsApplicable);
+    }
   };
 
   return (
@@ -411,14 +435,16 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
                     type="button"
                     className="btn btn-sm btn-outline-danger"
                     onClick={() => onDeactivate(data?.id)}
+                    disabled={saving}
                   >
                     Deactivate Employee
                   </button>
                 )}
-                <button type="button" className="btn-close" onClick={close} />
+                <button type="button" className="btn-close" onClick={close} disabled={saving} />
               </div>
             </div>
 
+            <fieldset disabled={saving || !formReady}>
             <div
               className="modal-body"
               style={{
@@ -428,6 +454,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
               }}
             >
               <h5 className="border-bottom pb-2 mb-3">Contact Details</h5>
+              {saveError && <div className="alert alert-danger" role="alert">{saveError}</div>}
 
               <div className="row">
                 <div className="col-md-4 mb-3">
@@ -603,6 +630,39 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
                     className="form-control"
                   />
                 </div>
+
+                <div className="col-md-4 mb-3">
+                  <label className="form-label" htmlFor="tdsApplicable">TDS Applicable</label>
+                  <select
+                    id="tdsApplicable"
+                    className="form-select"
+                    value={tdsApplicable ? "Yes" : "No"}
+                    onChange={(e) => setTdsApplicable(e.target.value === "Yes")}
+                  >
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </select>
+                  <div className="form-text">
+                    Changes take effect in the current payroll month unless it is locked, then the next month. Existing TDS history is retained.
+                  </div>
+                  {!editMode && tdsApplicable && (
+                    <div className="form-text text-warning">
+                      New employees default to No. After creation, open this employee to update TDS applicability separately.
+                    </div>
+                  )}
+                </div>
+
+                {editMode && tdsApplicable !== savedTdsApplicable && (
+                  <div className="col-md-4 mb-3">
+                    <label className="form-label" htmlFor="tdsReason">TDS applicability reason (required)</label>
+                    <textarea
+                      id="tdsReason"
+                      className="form-control"
+                      value={tdsReason}
+                      onChange={(e) => setTdsReason(e.target.value)}
+                    />
+                  </div>
+                )}
 
                 <div className="col-md-4 mb-3">
                   <label className="form-label">Payslip Required?</label>
@@ -938,7 +998,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
               <button
                 type="submit"
                 className="btn btn-success"
-                disabled={isSubmitDisabled}
+                disabled={isSubmitDisabled || saving}
               >
                 {editMode ? "Update" : "Save"}
               </button>
@@ -947,6 +1007,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate }) =>
                 Cancel
               </button>
             </div>
+            </fieldset>
           </form>
         </div>
       </div>
@@ -961,6 +1022,8 @@ EmployeeForm.propTypes = {
   userData: PropTypes.object,
   editMode: PropTypes.bool,
   onDeactivate: PropTypes.func,
+  saving: PropTypes.bool,
+  saveError: PropTypes.string,
 };
 
 export default EmployeeForm;
