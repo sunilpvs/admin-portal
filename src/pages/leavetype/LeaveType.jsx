@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { toast } from "react-hot-toast";
 import LeaveTypeForm from "./LeaveTypeForm";
@@ -8,10 +8,12 @@ import {
   addLeaveType,
   editLeaveType,
 } from "../../services/hr/leaveTypeService";
+import { AppContext } from "../../context/AppContext";
 
 const VALID_NAME_REGEX = /^[A-Za-z0-9 ]+$/;
 
 const LeaveType = () => {
+  const { can } = useContext(AppContext);
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(false);
@@ -135,9 +137,9 @@ const LeaveType = () => {
 
   return (
     <div className="container mt-4">
-      <button className="btn btn-primary float-end mb-3" onClick={handleAdd}>
+      {can("leave.manage.all") && <button className="btn btn-primary float-end mb-3" onClick={handleAdd}>
         + Add Leave Type
-      </button>
+      </button>}
 
       <LeaveTypeTable
         leaveTypes={leaveTypes}
@@ -146,6 +148,7 @@ const LeaveType = () => {
         searchTerm={searchTerm}
         onSearch={setSearchTerm}
         loading={loading}
+        canManage={can("leave.manage.all")}
       />
 
       {openForm && (

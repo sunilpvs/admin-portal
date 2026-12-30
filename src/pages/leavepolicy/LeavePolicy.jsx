@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { toast } from "react-hot-toast";
 import LeavePolicyForm from "./LeavePolicyForm";
@@ -10,6 +10,7 @@ import {
   editLeavePolicy,
 } from "../../services/hr/leavePolicyService";
 import { getLeaveTypeCombo } from "../../services/hr/leaveTypeService";
+import { AppContext } from "../../context/AppContext";
 
 const normalizeCarryForward = (value) => {
   if (typeof value === "boolean") return value;
@@ -18,6 +19,7 @@ const normalizeCarryForward = (value) => {
 };
 
 const LeavePolicy = () => {
+  const { can } = useContext(AppContext);
   const [leavePolicies, setLeavePolicies] = useState([]);
   const [leaveTypeOptions, setLeaveTypeOptions] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -190,9 +192,9 @@ const LeavePolicy = () => {
 
   return (
     <div className="container mt-4">
-      <button className="btn btn-primary float-end mb-3" onClick={handleAdd}>
+      {can("leave.manage.all") && <button className="btn btn-primary float-end mb-3" onClick={handleAdd}>
         + Add Leave Policy
-      </button>
+      </button>}
 
       <LeavePolicyTable
         leavePolicies={leavePolicies}
@@ -203,6 +205,7 @@ const LeavePolicy = () => {
         selectedYear={selectedYear}
         onYearChange={setSelectedYear}
         loading={loading}
+        canManage={can("leave.manage.all")}
       />
 
       {openForm && (

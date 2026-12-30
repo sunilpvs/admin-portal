@@ -3,6 +3,7 @@ import { toast } from "react-hot-toast";
 
 import SalaryComponentsTable from "./SalaryComponentsTable";
 import SalaryComponentsHistoryModal from "./SalaryComponentsHistoryModal";
+import SalaryComponentsAuditModal from "./SalaryComponentsAuditModal";
 import {
   getActiveSalaryComponent,
   getSalaryComponentHistory,
@@ -31,6 +32,7 @@ const SalaryComponents = () => {
   const [historyComponents, setHistoryComponents] = useState([]);
   const [activeComponent, setActiveComponent] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [auditEmployee, setAuditEmployee] = useState(null);
 
   const fetchComponents = useCallback(
     async (pageOverride, limitOverride) => {
@@ -86,6 +88,8 @@ const SalaryComponents = () => {
     setActiveComponent(null);
   };
 
+  const closeAudit = () => setAuditEmployee(null);
+
   return (
     <div className="container-fluid mt-4">
       <div className="row justify-content-center">
@@ -109,6 +113,7 @@ const SalaryComponents = () => {
             }}
             onSearch={setSearchTerm}
             onHistory={handleHistory}
+            onAuditHistory={setAuditEmployee}
           />
 
           {historyOpen && (
@@ -118,6 +123,13 @@ const SalaryComponents = () => {
               components={historyComponents}
               activeComponent={activeComponent}
               close={closeHistory}
+            />
+          )}
+
+          {auditEmployee && (
+            <SalaryComponentsAuditModal
+              employee={auditEmployee}
+              close={closeAudit}
             />
           )}
         </div>

@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Box } from "@mui/material";
 import "bootstrap/dist/css/bootstrap.min.css";
 import Header from "../../components/Header";
 import { getIndividualEmployeeLeaveBalance } from "../../services/hr/employeeLeaveBalanceService";
 import { getIndividualEmployeeLeaveTaken } from "../../services/hr/employeeLeaveTakenService";
 import { downloadLeaveReport } from "../../services/hr/leaveReportService";
+import { AppContext } from "../../context/AppContext";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 
@@ -264,6 +265,7 @@ const EmployeeResultPanel = ({
 };
 
 const LeaveReportsAndBalances = () => {
+  const { can } = useContext(AppContext);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [search, setSearch] = useState("");
@@ -459,7 +461,7 @@ const LeaveReportsAndBalances = () => {
           </div>
         </section>
 
-        <section className="mt-4">
+        {can("leave.read.all") && <section className="mt-4">
           <h5 className="text-body fw-bold mb-3">Download reports for all employees</h5>
           <div className="row g-3">
             <div className="col-12 col-xl-6">
@@ -504,9 +506,9 @@ const LeaveReportsAndBalances = () => {
               {reportError}
             </div>
           )}
-        </section>
+        </section>}
 
-        <hr className="my-4" />
+        {can("leave.read.all") && <hr className="my-4" />}
 
         <section>
           <div className="mb-3">

@@ -133,14 +133,46 @@ export const addPrincipalRepayment = (advanceId, payload) =>
 export const getAdvanceMonth = (period) =>
   axiosInstance.get(MONTH, { params: { period } }).then(unwrap);
 
+export const getAdvanceItemHistory = (period, advanceId) =>
+  axiosInstance
+    .get("api/hr/advance/item-history-api.php", {
+      params: { payroll_period: period, advance_id: advanceId },
+    })
+    .then(unwrap);
+
 export const previewAdvanceMonth = (period) =>
-  axiosInstance.post(`${MONTH}?period=${encodeURIComponent(period)}`, { action: "preview" }).then(unwrap);
+  axiosInstance
+    .post(MONTH, { action: "preview", payroll_period: period })
+    .then(unwrap);
 
 export const updateAdvanceMonthItem = (period, payload) =>
-  axiosInstance.patch(`${MONTH}?period=${encodeURIComponent(period)}`, payload).then(unwrap);
+  axiosInstance
+    .patch(MONTH, { payroll_period: period, ...payload })
+    .then(unwrap);
 
 export const lockAdvanceMonth = (period) =>
-  axiosInstance.post(`${MONTH}?period=${encodeURIComponent(period)}`, { action: "lock" }).then(unwrap);
+  axiosInstance
+    .post(MONTH, { action: "lock", payroll_period: period })
+    .then(unwrap);
+
+export const unlockAdvanceMonth = (period, reason) =>
+  axiosInstance
+    .post(MONTH, {
+      action: "unlock",
+      payroll_period: period,
+      reason,
+    })
+    .then(unwrap);
+
+export const setAdvanceMonthItemLock = (period, advanceId, action, reason = "") =>
+  axiosInstance
+    .post("api/hr/advance/item-lock-api.php", {
+      payroll_period: period,
+      advance_id: advanceId,
+      action,
+      ...(reason ? { reason } : {}),
+    })
+    .then(unwrap);
 
 export const getLockedDeductions = (payrollPeriod, employeeId) =>
   axiosInstance

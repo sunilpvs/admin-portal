@@ -4,6 +4,7 @@ import { toast } from "react-hot-toast";
 import { getEmployees, updateTdsApplicability } from "../../services/hr/employeeService";
 import { exportTdsFySummary, getTdsEmployeeSummary } from "../../services/hr/tdsService";
 import { filterEmployeeFyWorkbook } from "./tdsExport";
+import { formatDisplayDateTime, formatDisplayMonth } from "../../utils/dateFormat";
 
 const currentFy = () => {
   const date = new Date();
@@ -49,6 +50,7 @@ const EmployeeFySummary = () => {
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
+  const [summaryRetry, setSummaryRetry] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [editingApplicability, setEditingApplicability] = useState(false);
   const [applicable, setApplicable] = useState("");
@@ -103,7 +105,7 @@ const EmployeeFySummary = () => {
       .catch((error) => { if (active) setSummaryError(errorMessage(error, "Failed to load employee TDS summary.")); })
       .finally(() => { if (active) setSummaryLoading(false); });
     return () => { active = false; };
-  }, [selected, fy]);
+  }, [selected, fy, summaryRetry]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -219,7 +221,10 @@ const EmployeeFySummary = () => {
               </div>
               <div className="modal-body">
                 {summaryLoading ? <div className="text-center py-4"><CircularProgress size={28} /></div> : summaryError ? (
-                  <div className="alert alert-danger" role="alert">{summaryError}</div>
+                  <div className="alert alert-danger" role="alert">
+                    <div>{summaryError}</div>
+                    <button type="button" className="btn btn-sm btn-outline-danger mt-2" onClick={() => setSummaryRetry((retry) => retry + 1)}>Retry</button>
+                  </div>
                 ) : summary && (
                   <>
                     <p><strong>Employee code:</strong> {employeeCode(selected) || "—"} &nbsp; <strong>Entity:</strong> {selected.entity_name || selected.entity || "—"}</p>
@@ -232,10 +237,32 @@ const EmployeeFySummary = () => {
                     <h6 className="fw-semibold">Monthly TDS history</h6>
                     <div className="table-responsive mb-4">
                       <table className="table table-bordered table-sm">
-                        <thead className="table-light"><tr><th>Period</th><th>Status</th><th>TDS amount</th><th>Source</th><th>Locked at</th></tr></thead>
+                        <thead className="table-light"><tr><th>Period</th><th>Payslip status</th><th>TDS status</th><th>TDS amount</th><th>Source</th><th>Locked at</th><th>Locked by</th></tr></thead>
                         <tbody>
-                          {(summary.months || []).map((month) => <tr key={month.payroll_period}><td>{month.payroll_period}</td><td>{month.month_status}</td><td>{month.tds_amount == null ? "MISSING" : currency(month.tds_amount)}</td><td>{month.source || "—"}</td><td>{month.locked_at || "—"}</td></tr>)}
-                          {!summary.months?.length && <tr><td colSpan="5" className="text-center text-muted">No monthly locked history.</td></tr>}
+                          {(summary.months || []).map((month) => (
+                            <tr key={month.payroll_period}>
+                              <td>{formatDisplayMonth(month.payroll_period)}</td>
+                              <td>
+                                <span className={`badge ${month.payslip_locked === true ? "bg-warning text-dark" : "bg-success"}`}>
+                                  {month.payslip_locked === true ? "Locked" : "Unlocked"}
+                                </span>
+                              </td>
+                              <td>
+                                {month.item_lock_status === "LOCKED"
+                                  ? <span className="badge bg-success">Locked</span>
+                                  : month.item_lock_status === "OPEN"
+                                    ? <span className="badge bg-secondary">Open</span>
+                                    : month.item_lock_status == null
+                                      ? <span className="text-muted">Not rostered</span>
+                                      : <span className="badge bg-light text-dark">Unknown</span>}
+                              </td>
+                              <td>{month.tds_amount === null || month.tds_amount === undefined ? "Missing" : currency(month.tds_amount)}</td>
+                              <td>{month.source || "—"}</td>
+                              <td>{month.item_lock_status === "LOCKED" ? formatDisplayDateTime(month.item_locked_at) : "—"}</td>
+                              <td>{month.item_lock_status === "LOCKED" ? month.item_locked_by || "—" : "—"}</td>
+                            </tr>
+                          ))}
+                          {!summary.months?.length && <tr><td colSpan="7" className="text-center text-muted">No monthly TDS history.</td></tr>}
                         </tbody>
                       </table>
                     </div>
@@ -244,7 +271,7 @@ const EmployeeFySummary = () => {
                       <table className="table table-bordered table-sm">
                         <thead className="table-light"><tr><th>Version</th><th>Through</th><th>Status</th><th>Confirmed</th><th>Variance</th></tr></thead>
                         <tbody>
-                          {(summary.reconciliation_requests || []).map((request) => <tr key={request.id}><td>{request.version_no}</td><td>{request.through_period}</td><td>{request.status_name || request.status_code}</td><td>{currency(request.finance_confirmed_total)}</td><td>{currency(request.variance_amount)}</td></tr>)}
+                          {(summary.reconciliation_requests || []).map((request) => <tr key={request.id}><td>{request.version_no}</td><td>{formatDisplayMonth(request.through_period)}</td><td>{request.status_name || request.status_code}</td><td>{currency(request.finance_confirmed_total)}</td><td>{currency(request.variance_amount)}</td></tr>)}
                           {!summary.reconciliation_requests?.length && <tr><td colSpan="5" className="text-center text-muted">No reconciliation versions.</td></tr>}
                         </tbody>
                       </table>

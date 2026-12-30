@@ -12,7 +12,8 @@ import {
     InputLabel,
 } from "@mui/material";
 import Header from "../../components/Header";
-import {useState} from "react";
+import {useContext, useEffect, useState} from "react";
+import { AppContext } from "../../context/AppContext";
 
 function AccessReqTable({accessrequests, updateStatus, onSearch, searchTerm}) {
     const [processingId, setProcessingId] = useState(null);
@@ -21,7 +22,33 @@ function AccessReqTable({accessrequests, updateStatus, onSearch, searchTerm}) {
     const [selectedUserId, setSelectedUserId] = useState(null);
     const [selectedModule, setSelectedModule] = useState("");  // Store the requested module
     const [currentPage, setCurrentPage] = useState(1);
+    const [assignableRoles, setAssignableRoles] = useState([]);
     const itemsPerPage = 10;
+    const { getAssignableRoles } = useContext(AppContext);
+
+    useEffect(() => {
+        let active = true;
+        getAssignableRoles()
+            .then((response) => {
+                if (active) setAssignableRoles(response?.data?.roles || []);
+            })
+            .catch(() => {
+                if (active) setAssignableRoles([]);
+            });
+        return () => { active = false; };
+    }, [getAssignableRoles]);
+
+    const moduleIds = {
+        ADMIN: 1,
+        DEFAULT: 2,
+        WMS: 3,
+        VMS: 4,
+        AMS: 5,
+    };
+    const selectedModuleId = moduleIds[String(selectedModule).toUpperCase()];
+    const rolesForSelectedModule = assignableRoles.filter(
+        (role) => Number(role.module_id) === selectedModuleId
+    );
 
     const filteredRequests = accessrequests.filter((item) =>
         `${item.requestor_name} ${item.requested_module} ${item.email}`
@@ -212,14 +239,11 @@ function AccessReqTable({accessrequests, updateStatus, onSearch, searchTerm}) {
                             onChange={(e) => {console.log("Selected Role:", e.target.value); setSelectedRole(e.target.value)}}
                             label="Select Role"
                         >
-                            {selectedModule === "ADMIN" ? (
-                                <MenuItem value={2}>IT Admin</MenuItem>
-                            ) : (
-                                [
-                                    <MenuItem value={6}>VMS Admin</MenuItem>,
-                                    <MenuItem value={7}>VMS Management</MenuItem>
-                                ]
-                            )}
+                            {rolesForSelectedModule.map((role) => (
+                                <MenuItem key={role.id} value={role.id}>
+                                    {role.user_role}
+                                </MenuItem>
+                            ))}
                         </Select>
                     </FormControl>
                 </DialogContent>

@@ -2,6 +2,7 @@ import PropTypes from "prop-types";
 import { Box } from "@mui/material";
 import { useMemo } from "react";
 import Header from "../../components/Header";
+import { formatDisplayDate } from "../../utils/dateFormat";
 
 const formatCurrency = (value) => {
   if (value === null || value === undefined || value === "") return "—";
@@ -27,28 +28,7 @@ const formatDifference = (value) => {
   })}`;
 };
 
-const MONTH_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-// Parsed manually (not via Date) to avoid UTC/local timezone day-shift issues.
-const parseDateParts = (value) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || "");
-  if (!match) return null;
-  const [, year, month, day] = match;
-  return { year: Number(year), month: Number(month), day: Number(day) };
-};
-
-const renderDate = (value) => {
-  const parts = parseDateParts(value);
-  if (!parts) return "—";
-
-  const display = `${String(parts.day).padStart(2, "0")}-${MONTH_SHORT[parts.month - 1]}-${parts.year}`;
-  const title = `${String(parts.day).padStart(2, "0")}-${String(parts.month).padStart(2, "0")}-${parts.year}`;
-
-  return <span title={title}>{display}</span>;
-};
+const renderDate = (value) => formatDisplayDate(value);
 
 function SalaryTable({
   salaries,
@@ -63,6 +43,7 @@ function SalaryTable({
   onHistory,
   onCreateRevision,
   revisionLoading,
+  canCreateRevision,
 }) {
   const filteredSalaries = useMemo(() => {
     const search = searchTerm.toLowerCase().trim();
@@ -205,14 +186,14 @@ function SalaryTable({
                         >
                           History
                         </button>
-                        <button
+                        {canCreateRevision && <button
                           type="button"
                           className="btn btn-sm btn-outline-primary"
                           onClick={() => onCreateRevision(salary)}
                           disabled={revisionLoading}
                         >
                           Create Revision
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -274,6 +255,7 @@ SalaryTable.propTypes = {
   onSearch: PropTypes.func.isRequired,
   onHistory: PropTypes.func.isRequired,
   onCreateRevision: PropTypes.func.isRequired,
+  canCreateRevision: PropTypes.bool,
   revisionLoading: PropTypes.bool,
 };
 

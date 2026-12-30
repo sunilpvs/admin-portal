@@ -2,17 +2,99 @@ import axiosInstance from "../../utils/axiosInstance";
 import {
   exportAdvanceFySummary,
   exportAdvances,
+  getAdvanceItemHistory,
+  getAdvanceMonth,
   getAdvances,
+  lockAdvanceMonth,
+  previewAdvanceMonth,
+  setAdvanceMonthItemLock,
+  unlockAdvanceMonth,
+  updateAdvanceMonthItem,
 } from "./advanceService";
 
 jest.mock("../../utils/axiosInstance", () => ({
   __esModule: true,
-  default: { get: jest.fn() },
+  default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() },
 }));
 
 describe("getAdvances filters", () => {
   beforeEach(() => {
     axiosInstance.get.mockReset().mockResolvedValue({ data: { data: [] } });
+    axiosInstance.post.mockReset().mockResolvedValue({ data: { data: {} } });
+    axiosInstance.patch.mockReset().mockResolvedValue({ data: { data: {} } });
+  });
+
+  test("loads the requested advance month", async () => {
+    await getAdvanceMonth("2026-04-01");
+    expect(axiosInstance.get).toHaveBeenLastCalledWith(
+      "api/hr/advance/month-api.php",
+      { params: { period: "2026-04-01" } }
+    );
+  });
+
+  test.each([7, "7"])("loads lock history using advance ID %s", async (advanceId) => {
+    await getAdvanceItemHistory("2026-04-01", advanceId);
+    expect(axiosInstance.get).toHaveBeenLastCalledWith(
+      "api/hr/advance/item-history-api.php",
+      { params: { payroll_period: "2026-04-01", advance_id: advanceId } }
+    );
+  });
+
+  test("locks and unlocks the monthly advance records", async () => {
+    await lockAdvanceMonth("2026-04-01");
+    expect(axiosInstance.post).toHaveBeenLastCalledWith(
+      "api/hr/advance/month-api.php",
+      { action: "lock", payroll_period: "2026-04-01" }
+    );
+
+    await unlockAdvanceMonth("2026-04-01", "Correction required");
+    expect(axiosInstance.post).toHaveBeenLastCalledWith(
+      "api/hr/advance/month-api.php",
+      {
+        action: "unlock",
+        payroll_period: "2026-04-01",
+        reason: "Correction required",
+      }
+    );
+  });
+
+  test("previews and updates a month with YYYY-MM-01 payload periods", async () => {
+    await previewAdvanceMonth("2026-04-01");
+    expect(axiosInstance.post).toHaveBeenLastCalledWith(
+      "api/hr/advance/month-api.php",
+      { action: "preview", payroll_period: "2026-04-01" }
+    );
+
+    await updateAdvanceMonthItem("2026-04-01", {
+      advance_id: 7,
+      action: "DEDUCT",
+      deduction_amount: "1000.00",
+    });
+    expect(axiosInstance.patch).toHaveBeenLastCalledWith(
+      "api/hr/advance/month-api.php",
+      {
+        payroll_period: "2026-04-01",
+        advance_id: 7,
+        action: "DEDUCT",
+        deduction_amount: "1000.00",
+      }
+    );
+  });
+
+  test.each([
+    ["lock", ""],
+    ["unlock", "Correction required"],
+  ])("locks or unlocks one monthly advance item (%s)", async (action, reason) => {
+    await setAdvanceMonthItemLock("2026-04-01", 42, action, reason);
+    expect(axiosInstance.post).toHaveBeenLastCalledWith(
+      "api/hr/advance/item-lock-api.php",
+      {
+        payroll_period: "2026-04-01",
+        advance_id: 42,
+        action,
+        ...(reason ? { reason } : {}),
+      }
+    );
   });
 
   test("requests all advances without adding empty query parameters", async () => {

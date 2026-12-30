@@ -2,7 +2,8 @@ import PropTypes from "prop-types";
 import { Box } from "@mui/material";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import Header from "../../components/Header";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
+import { AppContext } from "../../context/AppContext";
 
 const getDisplayName = (employee) =>
   employee.display_name ||
@@ -37,13 +38,20 @@ function EmployeeTable({
   onLimitChange,
   onSearch,
   searchTerm,
-  showActiveOnly,
-  onActiveFilterChange,
+  filters,
+  filterOptions,
+  filterOptionsLoading,
+  appliedFilters,
+  filterError,
+  onFilterChange,
+  onClearFilters,
   onView,
   onEdit,
   onExport,
   isExporting,
 }) {
+  const appContext = useContext(AppContext);
+  const can = appContext?.can || (() => true);
   const [sortConfig, setSortConfig] = useState({
     key: "displayName",
     direction: "asc",
@@ -149,6 +157,21 @@ function EmployeeTable({
     pageNumbers.push(i);
   }
 
+  const appliedFilterEntries = Object.entries(appliedFilters || {}).filter(
+    ([key]) => key !== "manager_email"
+  );
+  const appliedFilterLabels = {
+    entity_id: "Entity",
+    office_location_id: "Branch",
+    department_id: "Department",
+    designation_id: "Designation",
+    status: "Status",
+    attendance_mode: "Attendance",
+    tds_applicable: "TDS",
+    payroll_eligible: "Payroll eligibility",
+    payroll_period: "Payroll month",
+  };
+
   return (
     <Box m="20px">
       <Header title="Employee Management" subtitle="Admin / Employee" />
@@ -189,32 +212,6 @@ function EmployeeTable({
           </div>
 
           <div className="d-flex align-items-center mb-2">
-            <div
-              className="form-check form-switch d-flex align-items-center mb-0 me-4"
-              style={{ paddingLeft: 0 }}
-            >
-              <input
-                id="show-active-employees"
-                type="checkbox"
-                className="form-check-input"
-                role="switch"
-                style={{
-                  width: "2.5rem",
-                  height: "1.35rem",
-                  margin: 0,
-                  flexShrink: 0,
-                }}
-                checked={showActiveOnly}
-                onChange={(e) => onActiveFilterChange(e.target.checked)}
-              />
-              <label
-                className="form-check-label text-body ms-2"
-                htmlFor="show-active-employees"
-              >
-                Show only Active Employees
-              </label>
-            </div>
-
             <label className="form-label me-2 mb-0 text-body">
               Items per page:
             </label>
@@ -235,13 +232,210 @@ function EmployeeTable({
               ))}
             </select>
 
-            <button
+            {can("employee.manage.all") && <button
               className="btn btn-success ms-4"
               onClick={onExport}
               disabled={isExporting}
             >
               {isExporting ? "Exporting..." : "Export Excel"}
-            </button>
+            </button>}
+          </div>
+        </div>
+
+        <div className="card border-0 bg-light mb-3">
+          <div className="card-body">
+            <div className="d-flex align-items-center justify-content-between mb-2">
+              <h2 className="h6 mb-0 text-body">Employee filters</h2>
+              {can("employee.manage.all") && <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary"
+                onClick={onClearFilters}
+                disabled={loading}
+              >
+                Clear filters
+              </button>}
+            </div>
+
+            <div className="row g-2">
+              <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-entity">
+                  Entity
+                </label>
+                <select
+                  id="employee-filter-entity"
+                  className="form-select form-select-sm"
+                  value={filters.entityId}
+                  disabled={filterOptionsLoading}
+                  onChange={(event) => onFilterChange("entityId", event.target.value)}
+                >
+                  <option value="">All</option>
+                  {filterOptions.entities.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.entity_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-department">
+                  Department
+                </label>
+                <select
+                  id="employee-filter-department"
+                  className="form-select form-select-sm"
+                  value={filters.departmentId}
+                  disabled={filterOptionsLoading}
+                  onChange={(event) => onFilterChange("departmentId", event.target.value)}
+                >
+                  <option value="">All</option>
+                  {filterOptions.departments.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-designation">
+                  Designation
+                </label>
+                <select
+                  id="employee-filter-designation"
+                  className="form-select form-select-sm"
+                  value={filters.designationId}
+                  disabled={filterOptionsLoading}
+                  onChange={(event) => onFilterChange("designationId", event.target.value)}
+                >
+                  <option value="">All</option>
+                  {filterOptions.designations.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-branch">
+                  Branch
+                </label>
+                <select
+                  id="employee-filter-branch"
+                  className="form-select form-select-sm"
+                  value={filters.officeLocationId}
+                  disabled={filterOptionsLoading}
+                  onChange={(event) => onFilterChange("officeLocationId", event.target.value)}
+                >
+                  <option value="">All</option>
+                  {filterOptions.officeLocations.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-status">
+                  Status
+                </label>
+                <select
+                  id="employee-filter-status"
+                  className="form-select form-select-sm"
+                  value={filters.status}
+                  onChange={(event) => onFilterChange("status", event.target.value)}
+                >
+                  <option value="">All</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </div>
+
+              <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-attendance">
+                  Attendance mode
+                </label>
+                <select
+                  id="employee-filter-attendance"
+                  className="form-select form-select-sm"
+                  value={filters.attendanceMode}
+                  onChange={(event) => onFilterChange("attendanceMode", event.target.value)}
+                >
+                  <option value="">All</option>
+                  <option value="SELF">Self</option>
+                  <option value="HR">HR</option>
+                </select>
+              </div>
+
+              {can("employee.manage.all") && <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-tds">
+                  TDS applicability
+                </label>
+                <select
+                  id="employee-filter-tds"
+                  className="form-select form-select-sm"
+                  value={filters.tdsApplicable}
+                  onChange={(event) => onFilterChange("tdsApplicable", event.target.value)}
+                >
+                  <option value="">All</option>
+                  <option value="1">Applicable</option>
+                  <option value="0">Not applicable</option>
+                </select>
+              </div>}
+
+              {can("employee.manage.all") && <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-payroll-period">
+                  Payroll month
+                </label>
+                <input
+                  id="employee-filter-payroll-period"
+                  className="form-control form-control-sm"
+                  type="month"
+                  value={filters.payrollPeriod}
+                  onChange={(event) => onFilterChange("payrollPeriod", event.target.value)}
+                />
+              </div>}
+
+              {can("employee.manage.all") && <div className="col-12 col-sm-6 col-lg-3">
+                <label className="form-label small fw-semibold" htmlFor="employee-filter-payroll">
+                  Payroll eligibility
+                </label>
+                <select
+                  id="employee-filter-payroll"
+                  className="form-select form-select-sm"
+                  value={filters.payrollEligible}
+                  disabled={!filters.payrollPeriod}
+                  aria-describedby="employee-filter-payroll-help"
+                  onChange={(event) => onFilterChange("payrollEligible", event.target.value)}
+                >
+                  <option value="">All</option>
+                  <option value="1">Eligible</option>
+                  <option value="0">Not eligible</option>
+                </select>
+                {!filters.payrollPeriod && (
+                  <div id="employee-filter-payroll-help" className="form-text">
+                    Select a payroll month to filter eligibility.
+                  </div>
+                )}
+              </div>}
+            </div>
+
+            {filterError && (
+              <div className="alert alert-danger py-2 mb-0 mt-3" role="alert">
+                {filterError}
+              </div>
+            )}
+
+            {appliedFilterEntries.length > 0 && (
+              <div className="small text-muted mt-3" aria-label="Applied employee filters">
+                Applied:{" "}
+                {appliedFilterEntries
+                  .map(([key, value]) => `${appliedFilterLabels[key] || key}: ${value}`)
+                  .join(" · ")}
+              </div>
+            )}
           </div>
         </div>
 
@@ -328,13 +522,13 @@ function EmployeeTable({
                     <td>{getEmployeeStatus(data)}</td>
                     <td style={{ display: "none" }}>{data.id}</td>
                     <td>
-                      <button
+                      {can("employee.manage.all") && <button
                         type="button"
                         className="btn btn-sm btn-outline-primary me-2"
                         onClick={() => onEdit(data.id)}
                       >
                         Edit
-                      </button>
+                      </button>}
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-secondary"
@@ -360,7 +554,7 @@ function EmployeeTable({
             <button
               className="btn btn-outline-secondary btn-sm me-1"
               onClick={() => goToPage(currentPage - 1)}
-              disabled={currentPage === 1}
+              disabled={loading || currentPage <= 1}
             >
               Prev
             </button>
@@ -382,7 +576,7 @@ function EmployeeTable({
             <button
               className="btn btn-outline-secondary btn-sm"
               onClick={() => goToPage(currentPage + 1)}
-              disabled={currentPage === totalPages}
+              disabled={loading || currentPage * itemsPerPage >= total}
             >
               Next
             </button>
@@ -403,8 +597,28 @@ EmployeeTable.propTypes = {
   onLimitChange: PropTypes.func.isRequired,
   onSearch: PropTypes.func.isRequired,
   searchTerm: PropTypes.string.isRequired,
-  showActiveOnly: PropTypes.bool.isRequired,
-  onActiveFilterChange: PropTypes.func.isRequired,
+  filters: PropTypes.shape({
+    entityId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+    departmentId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+    designationId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+    officeLocationId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+    status: PropTypes.string.isRequired,
+    attendanceMode: PropTypes.string.isRequired,
+    tdsApplicable: PropTypes.string.isRequired,
+    payrollEligible: PropTypes.string.isRequired,
+    payrollPeriod: PropTypes.string.isRequired,
+  }).isRequired,
+  filterOptions: PropTypes.shape({
+    entities: PropTypes.array.isRequired,
+    departments: PropTypes.array.isRequired,
+    designations: PropTypes.array.isRequired,
+    officeLocations: PropTypes.array.isRequired,
+  }).isRequired,
+  filterOptionsLoading: PropTypes.bool.isRequired,
+  appliedFilters: PropTypes.object.isRequired,
+  filterError: PropTypes.string.isRequired,
+  onFilterChange: PropTypes.func.isRequired,
+  onClearFilters: PropTypes.func.isRequired,
   onView: PropTypes.func.isRequired,
   onEdit: PropTypes.func.isRequired,
   onExport: PropTypes.func.isRequired,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import Header from "../../components/Header";
 import LeaveCalendarForm from "./LeaveCalendarForm";
 import LeaveCalendarTable from "./LeaveCalendarTable";
@@ -13,11 +13,13 @@ import {
   importHolidaysFromFile,
   downloadHolidayTemplate,
 } from "../../services/hr/holidayCalendarService";
+import { AppContext } from "../../context/AppContext";
 
 const getErrorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.response?.data?.error || fallback;
 
 const LeaveCalendar = () => {
+  const { can } = useContext(AppContext);
   const [holidays, setHolidays] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -193,7 +195,7 @@ const LeaveCalendar = () => {
         </div>
 
         <div className="d-flex gap-2 mt-2">
-          <button className="btn btn-primary" onClick={handleAdd}>
+          {can("holiday.manage") && <><button className="btn btn-primary" onClick={handleAdd}>
             + Add Holiday
           </button>
 
@@ -209,7 +211,7 @@ const LeaveCalendar = () => {
               hidden
               onChange={handleFileImport}
             />
-          </label>
+          </label></>}
         </div>
       </div>
 
@@ -224,6 +226,7 @@ const LeaveCalendar = () => {
         onLimitChange={handleLimitChange}
         onSearch={handleSearchChange}
         searchTerm={searchTerm}
+        canManage={can("holiday.manage")}
       />
 
       {openForm && (

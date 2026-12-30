@@ -1,259 +1,179 @@
 import PropTypes from "prop-types";
 import { Box } from "@mui/material";
 import Header from "../../components/Header";
-import { useState } from "react";
+import { formatDisplayDate, formatDateReferences } from "../../utils/dateFormat";
+import "./DirectoryTable.css";
+
+const display = (value) => formatDateReferences(value) || "—";
 
 function ContactTable({
   contacts,
-  deleteContact,
-  editContact,
-  handleExportExcel,
+  contactTypes,
+  contactType,
+  onContactTypeChange,
   currentPage,
   itemsPerPage,
+  total,
+  loading,
   onPageChange,
   onLimitChange,
   onSearch,
   searchTerm,
 }) {
-  const [sortConfig, setSortConfig] = useState({
-    key: "first_name",
-    direction: "asc",
-  });
-
-  // 🔍 Search filter
-  const filteredContacts = contacts.filter((c) =>
-    [
-      c.first_name,
-      c.last_name,
-      c.email,
-      c.mobile,
-      c.city,
-      c.state_name,
-      c.country_name,
-      c.contact_type_name,
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(searchTerm.toLowerCase())
-  );
-
-  // 🔃 Sorting
-  const sortedContacts = [...filteredContacts].sort((a, b) => {
-    const key = sortConfig.key;
-    const dir = sortConfig.direction === "asc" ? 1 : -1;
-    const valA = a[key]?.toString().toLowerCase() || "";
-    const valB = b[key]?.toString().toLowerCase() || "";
-    if (valA < valB) return -1 * dir;
-    if (valA > valB) return 1 * dir;
-    return 0;
-  });
-
-  // 📄 Pagination
-  const totalPages = Math.ceil(sortedContacts.length / itemsPerPage) || 1;
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const paginatedContacts = sortedContacts.slice(
-    startIndex,
-    startIndex + itemsPerPage
-  );
-
-  const goToPage = (page) => {
-    if (page >= 1 && page <= totalPages) onPageChange(page);
-  };
-
-  // ↕ Sorting handler
-  const handleSort = (column) => {
-    setSortConfig((prev) => ({
-      key: column,
-      direction:
-        prev.key === column && prev.direction === "asc" ? "desc" : "asc",
-    }));
-  };
-
-  const getSortArrow = (column) =>
-    sortConfig.key === column
-      ? sortConfig.direction === "asc"
-        ? "▲"
-        : "▼"
-      : "";
+  const totalPages = Math.max(1, Math.ceil(total / itemsPerPage));
+  const firstItem = total === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
+  const lastItem = Math.min(currentPage * itemsPerPage, total);
 
   return (
     <Box m="20px">
-      <Header title="Contact Management" subtitle="Admin / Contacts" />
-
-      <div className="container mt-4 p-3 bg-white rounded shadow-sm">
-
-        {/* 🔍 Search + Export + Limit */}
-        <div className="d-flex align-items-center justify-content-between flex-wrap mb-3">
-
-          {/* Search */}
-            <div
-            className="position-relative me-3 mb-2"
-            style={{ flex: 1, minWidth: "200px" }}
-          >
+      <Header
+        title="Contacts"
+        subtitle="Read-only contact directory / Super User contacts are excluded"
+      />
+      <section className="directory-table-card mt-4" aria-label="Contact directory">
+        <div className="directory-table-toolbar">
+          <div className="directory-table-search">
+            <label className="directory-table-label" htmlFor="contact-search">Search</label>
             <input
-              type="text"
-              placeholder="Search..."
-              value={searchTerm}
-              onChange={(e) => onSearch(e.target.value)}
+              id="contact-search"
+              type="search"
               className="form-control"
+              placeholder="Name, email or mobile"
+              value={searchTerm}
+              onChange={(event) => onSearch(event.target.value)}
             />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => onSearch("")}
-                className="btn btn-sm position-absolute"
-                style={{
-                  right: "6px",
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                }}
-              >
-                ×
-              </button>
-            )}
           </div>
-
-          <div className="d-flex align-items-center mb-2">
-              <label className="form-label me-2 mb-0 text-body">
-              Items per page:
-            </label>
-
-          <select
-            className="form-select mb-2"
-            style={{ width: "200px" }}
-            value={itemsPerPage}
-            onChange={(e) => {
-              onLimitChange(Number(e.target.value));
-              onPageChange(1);
-            }}
-          >
-            {[5, 10, 20, 50].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-             <button
-              className="btn btn-success mb-2 ms-3"
-              onClick={handleExportExcel}
+          <div>
+            <label className="directory-table-label" htmlFor="contact-type">Contact type</label>
+            <select
+              id="contact-type"
+              className="form-select"
+              value={contactType}
+              onChange={(event) => onContactTypeChange(event.target.value)}
             >
-              Export Excel
-            </button>
-      
+              <option value="">All contact types</option>
+              {contactTypes.map((type) => (
+                <option key={type} value={type}>{type}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="directory-table-label" htmlFor="contact-limit">Rows per page</label>
+            <select
+              id="contact-limit"
+              className="form-select"
+              value={itemsPerPage}
+              onChange={(event) => onLimitChange(Number(event.target.value))}
+            >
+              {[10, 20, 50, 100].map((limit) => (
+                <option key={limit} value={limit}>{limit}</option>
+              ))}
+            </select>
+          </div>
         </div>
-         </div>
 
-        {/* Table */}
-        <div className="table-responsive">
-          <table className="table table-bordered table-hover align-middle text-center">
-            <thead className="table-dark">
+        <div className="directory-table-summary">
+          <strong>{total}</strong> contacts
+          {(searchTerm || contactType) && <span className="directory-filter-badge">Filtered</span>}
+        </div>
+
+        <div className="directory-table-scroll" aria-busy={loading}>
+          <table className="table directory-table directory-table--contacts align-middle mb-0">
+            <thead>
               <tr>
-                <th>Sr</th>
-                <th onClick={() => handleSort("first_name")} style={{ cursor: "pointer" }}>
-                  First Name {getSortArrow("first_name")}
-                </th>
-                <th onClick={() => handleSort("last_name")} style={{ cursor: "pointer" }}>
-                  Last Name {getSortArrow("last_name")}
-                </th>
-                <th>Email</th>
+                <th>Name</th>
+                <th>Gender</th>
+                <th>Work Email</th>
+                <th>Personal Email</th>
                 <th>Mobile</th>
-                <th>City</th>
-                <th>State</th>
-                <th>Country</th>
+                <th>DOB</th>
                 <th>Contact Type</th>
-                <th>Actions</th>
+                <th>Status</th>
+                <th>Entity</th>
+                <th>Department</th>
+                <th>Designation</th>
+                <th>Location</th>
+                <th>Joining Date</th>
+                <th>Exit Date</th>
               </tr>
             </thead>
-
             <tbody>
-              {paginatedContacts.length === 0 ? (
+              {loading ? (
                 <tr>
-                  <td colSpan="10" className="text-muted">
-                    No contacts found
+                  <td colSpan="14" className="directory-table-empty">
+                    <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+                    Loading contacts...
                   </td>
                 </tr>
+              ) : contacts.length === 0 ? (
+                <tr><td colSpan="14" className="directory-table-empty">No contacts match your filters.</td></tr>
               ) : (
-                paginatedContacts.map((c, i) => (
-                  <tr key={c.id}>
-                    <td>{startIndex + i + 1}</td>
-                    <td>{c.first_name}</td>
-                    <td>{c.last_name}</td>
-                    <td>{c.email}</td>
-                    <td>{c.mobile}</td>
-                    <td>{c.city}</td>
-                    <td>{c.state_name}</td>
-                    <td>{c.country_name}</td>
-                    <td>{c.contact_type_name}</td>
-                    <td>
-                      <button
-                        className="btn btn-sm btn-outline-primary me-2"
-                        onClick={() => editContact(c)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        className="btn btn-sm btn-outline-danger"
-                        onClick={() => deleteContact(c.id)}
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                contacts.map((contact, index) => {
+                  const fullName = `${contact.first_name || ""} ${contact.last_name || ""}`.trim();
+                  const location = [contact.city, contact.state, contact.country, contact.pin]
+                    .filter(Boolean)
+                    .join(", ");
+
+                  return (
+                    <tr key={`${contact.email}-${index}`}>
+                      <td className="directory-table-primary" title={fullName}>{display(fullName)}</td>
+                      <td title={contact.gender || undefined}>{display(contact.gender)}</td>
+                      <td title={contact.email || undefined}>{display(contact.email)}</td>
+                      <td title={contact.personal_email || undefined}>{display(contact.personal_email)}</td>
+                      <td>{display(contact.mobile)}</td>
+                      <td>{formatDisplayDate(contact.dob)}</td>
+                      <td title={contact.contact_type || undefined}>{display(contact.contact_type)}</td>
+                      <td><span className={`directory-status directory-status--${String(contact.status).toLowerCase()}`}>{display(contact.status)}</span></td>
+                      <td title={contact.entity || undefined}>{display(contact.entity)}</td>
+                      <td title={contact.department || undefined}>{display(contact.department)}</td>
+                      <td title={contact.designation || undefined}>{display(contact.designation)}</td>
+                      <td title={location || undefined}>{location || "—"}</td>
+                      <td>{formatDisplayDate(contact.join_date)}</td>
+                      <td>{formatDisplayDate(contact.exit_date)}</td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
-        {/* Pagination */}
-        <div className="d-flex justify-content-between mt-3">
-          <span>
-            Showing {paginatedContacts.length} of {sortedContacts.length}
-          </span>
-          <div>
+        <div className="directory-table-footer">
+          <span>Showing {firstItem}–{lastItem} of {total}</span>
+          <div className="directory-table-pagination">
             <button
-              className="btn btn-sm btn-outline-secondary me-1"
-              disabled={currentPage === 1}
-              onClick={() => goToPage(currentPage - 1)}
+              type="button"
+              className="btn btn-outline-secondary btn-sm"
+              disabled={currentPage <= 1 || loading}
+              onClick={() => onPageChange(currentPage - 1)}
             >
-              Prev
+              Previous
             </button>
-
-            {[...Array(totalPages)].map((_, i) => (
-              <button
-                key={i}
-                className={`btn btn-sm me-1 ${
-                  currentPage === i + 1
-                    ? "btn-primary"
-                    : "btn-outline-secondary"
-                }`}
-                onClick={() => goToPage(i + 1)}
-              >
-                {i + 1}
-              </button>
-            ))}
-
+            <span>Page {currentPage} of {totalPages}</span>
             <button
-              className="btn btn-sm btn-outline-secondary"
-              disabled={currentPage === totalPages}
-              onClick={() => goToPage(currentPage + 1)}
+              type="button"
+              className="btn btn-outline-secondary btn-sm"
+              disabled={currentPage >= totalPages || loading}
+              onClick={() => onPageChange(currentPage + 1)}
             >
               Next
             </button>
           </div>
         </div>
-      </div>
+      </section>
     </Box>
   );
 }
 
 ContactTable.propTypes = {
   contacts: PropTypes.array.isRequired,
-  deleteContact: PropTypes.func.isRequired,
-  editContact: PropTypes.func.isRequired,
-  handleExportExcel: PropTypes.func.isRequired,
+  contactTypes: PropTypes.array.isRequired,
+  contactType: PropTypes.string.isRequired,
+  onContactTypeChange: PropTypes.func.isRequired,
   currentPage: PropTypes.number.isRequired,
   itemsPerPage: PropTypes.number.isRequired,
+  total: PropTypes.number.isRequired,
+  loading: PropTypes.bool.isRequired,
   onPageChange: PropTypes.func.isRequired,
   onLimitChange: PropTypes.func.isRequired,
   onSearch: PropTypes.func.isRequired,

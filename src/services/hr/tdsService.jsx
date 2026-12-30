@@ -7,6 +7,8 @@ const EMPLOYEE = "api/hr/tds/employee-api.php";
 const RECONCILIATION = "api/hr/tds/reconciliation-api.php";
 const UNLOCK = "api/hr/tds/unlock-api.php";
 const LOCKED_DEDUCTION = "api/hr/tds/locked-deduction-api.php";
+const ITEM_LOCK = "api/hr/tds/item-lock-api.php";
+const ITEM_HISTORY = "api/hr/tds/item-history-api.php";
 
 const unwrap = (response) => response.data;
 
@@ -64,18 +66,27 @@ export const refreshTdsMonth = (payrollPeriod) =>
 export const saveTdsAmount = (payload) =>
   axiosInstance.patch(MONTH, payload).then(unwrap);
 
-export const lockTdsMonth = (payrollPeriod, confirmEmpty = false) =>
+export const lockTdsMonth = (payrollPeriod) =>
   axiosInstance
     .post(MONTH, {
       action: "lock",
       payroll_period: payrollPeriod,
-      confirm_empty: confirmEmpty,
     })
     .then(unwrap);
 
 export const unlockTdsMonth = (payrollPeriod, reason) =>
   axiosInstance
     .post(UNLOCK, { payroll_period: payrollPeriod, reason })
+    .then(unwrap);
+
+export const changeTdsItemLocks = (payload) =>
+  axiosInstance.post(ITEM_LOCK, payload).then(unwrap);
+
+export const getTdsItemHistory = (payrollPeriod, employeeId) =>
+  axiosInstance
+    .get(ITEM_HISTORY, {
+      params: { payroll_period: payrollPeriod, employee_id: employeeId },
+    })
     .then(unwrap);
 
 export const downloadTdsTemplate = (payrollPeriod) =>

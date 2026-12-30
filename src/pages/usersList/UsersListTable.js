@@ -121,12 +121,11 @@ function UsersListTable({
                     <td>{user.user_role}</td>
                     <td>
                       {user?.user_email && currentUserEmail ? (
-                        user.user_email !== currentUserEmail &&
-                        user.module_id !== 2 ? (
+                        user.user_email !== currentUserEmail ? (
                           <button
                             className="btn btn-danger btn-sm"
                             onClick={() =>
-                              onDelete(user.user_email, user.module_id)
+                              onDelete(user.user_email, user.module_id, user.role_id)
                             }
                           >
                             Delete

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { toast } from "react-hot-toast";
 
@@ -12,6 +12,7 @@ import { getOfficeLocationCombo } from "../../services/admin/officeLocationServi
 import {
   checkDuplicateEmail,
 } from "../../services/hr/employeeService";
+import { AppContext } from "../../context/AppContext";
 
 
 const normalizeCombo = (response) => {
@@ -51,6 +52,8 @@ const isActiveEmployee = (status) =>
   String(status || "").trim().toLowerCase() === "active";
 
 const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate, saving, saveError }) => {
+  const appContext = useContext(AppContext);
+  const can = appContext?.can || (() => true);
   const today = new Date().toISOString().split("T")[0];
 
   const [formData, setFormData] = useState({
@@ -59,6 +62,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate, savi
     designationId: "",
     firstName: "",
     lastName: "",
+    gender: "",
     displayName: "",
     dob: "",
     personalEmail: "",
@@ -118,6 +122,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate, savi
         designationId: data.designationId || data.designation_id || "",
         firstName: data.firstName || data.first_name || "",
         lastName: data.lastName || data.last_name || "",
+        gender: data.gender || "",
         displayName:
           data.displayName ||
           `${data.firstName || ""} ${data.lastName || ""}`.trim(),
@@ -346,6 +351,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate, savi
     const payload = {
       f_name: formData.firstName.trim(),
       l_name: formData.lastName.trim(),
+      gender: formData.gender,
       dob: formData.dob,
       mobile: formData.mobileNo,
       email: officialEmail,
@@ -542,6 +548,22 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate, savi
                 </div>
 
                 <div className="col-md-4 mb-3">
+                  <label className="form-label" htmlFor="employeeGender">Gender</label>
+                  <select
+                    id="employeeGender"
+                    name="gender"
+                    value={formData.gender}
+                    onChange={handleChange}
+                    className="form-select"
+                    required
+                  >
+                    <option value="">Select Gender</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                </div>
+
+                <div className="col-md-4 mb-3">
                   <label className="form-label">Date of Birth</label>
                   <input
                     type="date"
@@ -638,6 +660,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate, savi
                     className="form-select"
                     value={tdsApplicable ? "Yes" : "No"}
                     onChange={(e) => setTdsApplicable(e.target.value === "Yes")}
+                    disabled={!can("tds.manage")}
                   >
                     <option value="Yes">Yes</option>
                     <option value="No">No</option>
@@ -652,7 +675,7 @@ const EmployeeForm = ({ data, add, close, userData, editMode, onDeactivate, savi
                   )}
                 </div>
 
-                {editMode && tdsApplicable !== savedTdsApplicable && (
+                {can("tds.manage") && editMode && tdsApplicable !== savedTdsApplicable && (
                   <div className="col-md-4 mb-3">
                     <label className="form-label" htmlFor="tdsReason">TDS applicability reason (required)</label>
                     <textarea

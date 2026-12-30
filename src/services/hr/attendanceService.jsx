@@ -28,6 +28,26 @@ export const reopenAttendanceMonth = (payload) =>
     .post(`${MANAGE}?action=reopen`, payload)
     .then((response) => response.data);
 
+export const approveSelectedAttendanceMonths = (payload) =>
+  axiosInstance
+    .post(`${MANAGE}?action=approve_selected`, payload)
+    .then((response) => response.data);
+
+export const approveAllAttendanceMonths = (payload) =>
+  axiosInstance
+    .post(`${MANAGE}?action=approve_all`, payload)
+    .then((response) => response.data);
+
+export const reopenSelectedAttendanceMonths = (payload) =>
+  axiosInstance
+    .post(`${MANAGE}?action=reopen_selected`, payload)
+    .then((response) => response.data);
+
+export const reopenAllAttendanceMonths = (payload) =>
+  axiosInstance
+    .post(`${MANAGE}?action=reopen_all`, payload)
+    .then((response) => response.data);
+
 export const getAttendanceSettings = async () => {
   const response = await axiosInstance.get(MANAGE, { params: { type: "settings" } });
   return response.data;

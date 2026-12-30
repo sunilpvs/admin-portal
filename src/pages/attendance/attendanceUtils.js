@@ -1,3 +1,5 @@
+import { formatDisplayDateTime } from "../../utils/dateFormat";
+
 const WEEKDAY_NAMES = [
   "Monday",
   "Tuesday",
@@ -63,20 +65,78 @@ export const isValidApprovalTime = (value) =>
 
 export const formatApprovalAvailability = (value) => {
   if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-
-  const formatted = new Intl.DateTimeFormat("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  }).format(date);
+  if (Number.isNaN(new Date(value).getTime())) return null;
+  const formatted = formatDisplayDateTime(value, { timeZone: "Asia/Kolkata" });
   return `${formatted} IST`;
 };
+
+export const getAttendanceErrorMessage = (error, fallback) =>
+  error?.response?.data?.error ||
+  error?.response?.data?.message ||
+  fallback;
+
+export const isPayslipLocked = (record) =>
+  record?.payslip_locked === true ||
+  record?.payslip_locked === 1 ||
+  record?.payslip_locked === "1";
+
+export const isAttendanceActionLocked = (record) =>
+  isPayslipLocked(record) || isPayslipLocked(record?.managerApproval);
+
+export const getAttendancePayslipBlockMessage = (record, payrollPeriod) => {
+  if (!isPayslipLocked(record)) return "";
+  const normalizedPeriod = String(payrollPeriod || "")
+    .replace(/^(\d{4})-(\d{2})$/, "$1-$2-01")
+    .slice(0, 10);
+  const match = normalizedPeriod.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return "Unlock the employee payslip before changing attendance.";
+  const formatted = `${match[3]}-${match[2]}-${match[1]}`;
+  return `Unlock the employee payslip for ${formatted} before changing attendance.`;
+};
+
+export const summarizeAttendanceAction = (
+  response,
+  action,
+  employeeNames = new Map()
+) => {
+  const successStatus = action === "approve" ? "approved" : "reopened";
+  const successField = action === "approve" ? "approved_count" : "reopened_count";
+  const responseResults = Array.isArray(response?.results)
+    ? response.results
+    : Array.isArray(response?.skipped)
+    ? response.skipped.map((item) =>
+        typeof item === "object"
+          ? { ...item, status: "skipped" }
+          : { status: "skipped", reason: String(item) }
+      )
+    : [];
+  const results = responseResults.map((item) => ({
+    ...item,
+    employeeName:
+      item.employeeName ||
+      employeeNames.get(Number(item.employee_id)) ||
+      (item.employee_id ? `Employee ${item.employee_id}` : "Employee"),
+  }));
+  const skipped = results.filter((item) => item.status === "skipped");
+  const successful = results.filter((item) => item.status === successStatus);
+  const successCount = Number.isFinite(Number(response?.[successField]))
+    ? Number(response[successField])
+    : successful.length;
+  const skippedCount = Number.isFinite(Number(response?.skipped_count))
+    ? Number(response.skipped_count)
+    : skipped.length;
+
+  return {
+    message: response?.message || "",
+    successCount,
+    skippedCount,
+    successful,
+    skipped,
+  };
+};
+
+export const getRangeSkippedDates = (response) =>
+  Array.isArray(response?.skipped_dates) ? response.skipped_dates : [];
 
 export const normalizeWeekOffRules = (response) => {
   if (Array.isArray(response)) return response;

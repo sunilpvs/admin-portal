@@ -11,7 +11,7 @@ const ruleValid = (rule) => !rule.enabled || (
 const rulePayload = (rule) => rule.enabled
   ? { enabled: true, mode: rule.mode, value: rule.value }
   : { enabled: false };
-const isUncertain = (error) => !error?.response || !error.response.status || error.response.status >= 500 || [408, 409, 429].includes(error.response.status);
+const isUncertain = (error) => !error?.response || !error.response.status || error.response.status >= 500 || [408, 429].includes(error.response.status);
 
 export default function ComponentForm({ component, reload, onClose, onComplete, initialVersion, initialArrears = false }) {
   const creating = !component;
@@ -119,7 +119,7 @@ export default function ComponentForm({ component, reload, onClose, onComplete, 
         reload().catch((err) => toast.error(errorMessage(err)));
       } catch (err) {
         setError(errorMessage(err));
-        if (isUncertain(err)) {
+        if (isUncertain(err) || err?.response?.status === 409) {
           setComponentPreexisting(false);
           setPhase("component-uncertain");
           await checkComponents();

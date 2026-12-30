@@ -155,6 +155,18 @@ test("allows a reviewed retry when lost settings were not saved", async () => {
   expect(createSettings).toHaveBeenCalledTimes(2);
 });
 
+test("shows a temporary settings conflict and retries without recreating the component", async () => {
+  createSettings.mockRejectedValueOnce({ response: { status: 409, data: { error: "Payroll records are busy. Please retry." } } });
+  setup();
+  save();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Payroll records are busy. Please retry.");
+  fireEvent.click(screen.getByRole("button", { name: "Retry settings only" }));
+  await waitFor(() => expect(onComplete).toHaveBeenCalledWith(8));
+  expect(createComponent).toHaveBeenCalledTimes(1);
+  expect(createSettings).toHaveBeenCalledTimes(2);
+  expect(listSettings).not.toHaveBeenCalled();
+});
+
 test("keeps retry blocked if settings history cannot be verified", async () => {
   createSettings.mockRejectedValueOnce(new Error("Network Error"));
   listSettings.mockRejectedValueOnce(new Error("History unavailable"));

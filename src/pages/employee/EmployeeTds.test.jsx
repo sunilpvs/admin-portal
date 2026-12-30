@@ -53,7 +53,7 @@ const openEdit = async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   getEmployees.mockResolvedValue({ employees: [{ id: 103, tds_applicable: 0 }], total: 1 });
-  getEmployeeById.mockResolvedValue({ id: 103, first_name: "Test", tds_applicable: 0 });
+  getEmployeeById.mockResolvedValue({ id: 103, first_name: "Test", gender: "Male", tds_applicable: 0 });
   addEmployee.mockResolvedValue({ message: "Employee created" });
   updateEmployee.mockResolvedValue({ message: "Employee updated" });
   updateTdsApplicability.mockResolvedValue({ message: "TDS updated" });
@@ -67,9 +67,11 @@ test("creation defaults to No and Yes does not enter the creation payload", asyn
   await waitFor(() => expect(screen.getByLabelText("TDS Applicable")).toBeEnabled());
   expect(screen.getByLabelText("TDS Applicable")).toHaveValue("No");
   fireEvent.change(screen.getByLabelText("TDS Applicable"), { target: { value: "Yes" } });
+  fireEvent.change(screen.getByLabelText("Gender"), { target: { value: "Male" } });
   fireEvent.change(document.querySelector('[name="monthlyGross"]'), { target: { value: "1000" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(addEmployee).toHaveBeenCalledTimes(1));
+  expect(addEmployee.mock.calls[0][0]).toMatchObject({ gender: "Male" });
   expect(addEmployee.mock.calls[0][0]).not.toHaveProperty("tds_applicable");
   expect(updateTdsApplicability).not.toHaveBeenCalled();
   await waitFor(() => expect(toast).toHaveBeenCalledWith(
@@ -87,7 +89,7 @@ test.each([
   ["1", "Yes"],
   ["0", "No"],
 ])("maps read value %s to %s", async (value, label) => {
-  getEmployeeById.mockResolvedValue({ id: 103, tds_applicable: value });
+  getEmployeeById.mockResolvedValue({ id: 103, gender: "Male", tds_applicable: value });
   renderEmployee();
   await waitFor(() => expect(getEmployees).toHaveBeenCalled());
   await openEdit();
@@ -149,7 +151,7 @@ test("retries only employee update after applicability succeeds", async () => {
 });
 
 test("sends false when changing an applicable employee to No", async () => {
-  getEmployeeById.mockResolvedValue({ id: 103, tds_applicable: 1 });
+  getEmployeeById.mockResolvedValue({ id: 103, gender: "Male", tds_applicable: 1 });
   renderEmployee();
   await openEdit();
   fireEvent.change(screen.getByLabelText("TDS Applicable"), { target: { value: "No" } });

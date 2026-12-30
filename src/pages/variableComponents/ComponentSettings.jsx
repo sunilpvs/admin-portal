@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
 import { listSettings, updateComponent } from "../../services/hr/variableComponentsService";
 import ComponentForm from "./ComponentForm";
 import { errorMessage, formatDecimal, formatPeriod, Modal } from "./shared";
+import { formatDisplayDateTime } from "../../utils/dateFormat";
+import { AppContext } from "../../context/AppContext";
 
 export default function ComponentSettings({ components, selected, setSelected, reload }) {
+  const { can } = useContext(AppContext);
   const [versions, setVersions] = useState([]);
   const [loadedFor, setLoadedFor] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -65,16 +68,16 @@ export default function ComponentSettings({ components, selected, setSelected, r
           <option value="">Select component</option>{components.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.code}){Number(item.active) !== 1 ? " - Inactive" : ""}</option>)}
         </select>
       </div>
-      <button className="btn btn-primary" onClick={() => open("create")}>Create component</button>
-      <button className="btn btn-outline-primary" disabled={!component} onClick={() => open("edit")}>Edit component</button>
-      <button className="btn btn-outline-primary" disabled={!component || loading || !!loadError || loadedFor !== selected} onClick={() => open("settings")}>Add settings version</button>
+      {can("variable_component.definition.manage") && <button className="btn btn-primary" onClick={() => open("create")}>Create component</button>}
+      {can("variable_component.definition.manage") && <button className="btn btn-outline-primary" disabled={!component} onClick={() => open("edit")}>Edit component</button>}
+      {can("variable_component.settings.manage") && <button className="btn btn-outline-primary" disabled={!component || loading || !!loadError || loadedFor !== selected} onClick={() => open("settings")}>Add settings version</button>}
     </div>
     <p className="text-muted">Settings are versioned and cannot be changed for a frozen component month. Arrears must be created and configured intentionally.</p>
     <p className="text-muted">PF and ESI values are rounded to two decimal places for display; saved values retain their full precision.</p>
     {loadError && <div className="alert alert-danger" role="alert">{loadError} <button className="btn btn-sm btn-outline-danger ms-2" onClick={() => setRevision((value) => value + 1)}>Retry loading settings</button></div>}
     {loading ? <p>Loading settings…</p> : <div className="table-responsive"><table className="table table-bordered table-hover">
       <thead className="table-light"><tr><th>Effective month</th><th>PF</th><th>ESI</th><th>Reason</th><th>Created</th></tr></thead>
-      <tbody>{versions.map((v) => <tr key={v.id}><td>{formatPeriod(v.effective_from_period)}</td><td title={v.pf_value == null ? undefined : `Exact value: ${v.pf_value}`}>{Number(v.pf_enabled) === 1 ? `${v.pf_mode}: ${formatDecimal(v.pf_value)}` : "Disabled"}</td><td title={v.esi_value == null ? undefined : `Exact value: ${v.esi_value}`}>{Number(v.esi_enabled) === 1 ? `${v.esi_mode}: ${formatDecimal(v.esi_value)}` : "Disabled"}</td><td>{v.change_reason}</td><td>{v.created_at}</td></tr>)}
+      <tbody>{versions.map((v) => <tr key={v.id}><td>{formatPeriod(v.effective_from_period)}</td><td title={v.pf_value == null ? undefined : `Exact value: ${v.pf_value}`}>{Number(v.pf_enabled) === 1 ? `${v.pf_mode}: ${formatDecimal(v.pf_value)}` : "Disabled"}</td><td title={v.esi_value == null ? undefined : `Exact value: ${v.esi_value}`}>{Number(v.esi_enabled) === 1 ? `${v.esi_mode}: ${formatDecimal(v.esi_value)}` : "Disabled"}</td><td>{v.change_reason}</td><td>{formatDisplayDateTime(v.created_at)}</td></tr>)}
         {!versions.length && <tr><td colSpan="5" className="text-center">No settings versions found.</td></tr>}</tbody>
     </table></div>}
     {(modal === "create" || modal === "settings") && <ComponentForm

@@ -22,7 +22,7 @@ export const deleteDesignation = (id) => {
 
 export const getDesignationCombo = async () => {
   try {
-    const response = await axiosInstance.get(`api/admin/designation?type=combo`);
+    const response = await axiosInstance.get(`api/admin/designation?type=combo&fields=id,name`);
     return response.data;
   } catch (error) {
     console.error("Error fetching designation combo list:", error);

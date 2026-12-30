@@ -1,188 +1,123 @@
 import PropTypes from "prop-types";
 import { Box } from "@mui/material";
 import Header from "../../components/Header";
-import { useState } from "react";
+import { formatDateReferences } from "../../utils/dateFormat";
+import "../contact/DirectoryTable.css";
+
+const display = (value) => formatDateReferences(value) || "—";
 
 function UserTable({
   users,
-  deleteUser,
+  contactTypes,
+  contactType,
+  onContactTypeChange,
   currentPage,
   itemsPerPage,
+  total,
+  loading,
   onPageChange,
   onLimitChange,
   onSearch,
   searchTerm,
-  handleExportExcel, // 👈 added
 }) {
-  const [sortConfig, setSortConfig] = useState({
-    key: "first_name",
-    direction: "asc",
-  });
-
-  // 🔍 Search
-  const filteredUsers = users.filter((u) =>
-    [
-      u.first_name,
-      u.last_name,
-      u.email,
-      u.username,
-      u.role_name,
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(searchTerm.toLowerCase())
-  );
-
-  // 🔃 Sorting
-  const sortedUsers = [...filteredUsers].sort((a, b) => {
-    const key = sortConfig.key;
-    const dir = sortConfig.direction === "asc" ? 1 : -1;
-    const valA = a[key]?.toString().toLowerCase() || "";
-    const valB = b[key]?.toString().toLowerCase() || "";
-    if (valA < valB) return -1 * dir;
-    if (valA > valB) return 1 * dir;
-    return 0;
-  });
-
-  // 📄 Pagination
-  const totalPages = Math.ceil(sortedUsers.length / itemsPerPage) || 1;
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const paginatedUsers = sortedUsers.slice(
-    startIndex,
-    startIndex + itemsPerPage
-  );
-
-  const goToPage = (page) => {
-    if (page >= 1 && page <= totalPages) onPageChange(page);
-  };
-
-  // ↕ Sorting handler
-  const handleSort = (column) => {
-    setSortConfig((prev) => ({
-      key: column,
-      direction:
-        prev.key === column && prev.direction === "asc" ? "desc" : "asc",
-    }));
-  };
-
-  const getSortArrow = (column) =>
-    sortConfig.key === column
-      ? sortConfig.direction === "asc"
-        ? "▲"
-        : "▼"
-      : "";
+  const totalPages = Math.max(1, Math.ceil(total / itemsPerPage));
+  const firstItem = total === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1;
+  const lastItem = Math.min(currentPage * itemsPerPage, total);
 
   return (
     <Box m="20px">
-      <Header title="User Management" subtitle="Admin / Users" />
- <div className="container mt-4 p-3 bg-white rounded shadow-sm">
-
-        {/* 🔍 Search + Export + Limit */}
-        <div className="d-flex align-items-center justify-content-between flex-wrap mb-3">
-
-          {/* Search */}
-            <div
-            className="position-relative me-3 mb-2"
-            style={{ flex: 1, minWidth: "200px" }}
-          >
+      <Header
+        title="Users"
+        subtitle="Read-only user directory / Super User accounts are excluded"
+      />
+      <section className="directory-table-card mt-4" aria-label="User directory">
+        <div className="directory-table-toolbar">
+          <div className="directory-table-search">
+            <label className="directory-table-label" htmlFor="user-search">Search</label>
             <input
-              type="text"
-              placeholder="Search..."
-              value={searchTerm}
-              onChange={(e) => onSearch(e.target.value)}
+              id="user-search"
+              type="search"
               className="form-control"
+              placeholder="Name, username, email or mobile"
+              value={searchTerm}
+              onChange={(event) => onSearch(event.target.value)}
             />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => onSearch("")}
-                className="btn btn-sm position-absolute"
-                style={{
-                  right: "6px",
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                }}
-              >
-                ×
-              </button>
-            )}
           </div>
-          <div className="d-flex align-items-center mb-2">
-
-              <label className="form-label me-2 mb-0 text-body">
-              Items per page:
-            </label>
-
-            {/* Items per page */}
+          <div>
+            <label className="directory-table-label" htmlFor="user-contact-type">Contact type</label>
             <select
+              id="user-contact-type"
               className="form-select"
-              style={{ width: "200px" }}
-              value={itemsPerPage}
-              onChange={(e) => {
-                onLimitChange(Number(e.target.value));
-                onPageChange(1);
-              }}
+              value={contactType}
+              onChange={(event) => onContactTypeChange(event.target.value)}
             >
-              {[5, 10, 20, 50].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
+              <option value="">All contact types</option>
+              {contactTypes.map((type) => (
+                <option key={type} value={type}>{type}</option>
               ))}
             </select>
-             <button
-              className="btn btn-success me-3 ms-3"
-              onClick={handleExportExcel}
+          </div>
+          <div>
+            <label className="directory-table-label" htmlFor="user-limit">Rows per page</label>
+            <select
+              id="user-limit"
+              className="form-select"
+              value={itemsPerPage}
+              onChange={(event) => onLimitChange(Number(event.target.value))}
             >
-              Export Excel
-            </button>
+              {[10, 20, 50, 100].map((limit) => (
+                <option key={limit} value={limit}>{limit}</option>
+              ))}
+            </select>
           </div>
         </div>
 
-        {/* 📋 Table */}
-        <div className="table-responsive">
-          <table className="table table-bordered table-hover align-middle text-center">
-            <thead className="table-dark">
+        <div className="directory-table-summary">
+          <strong>{total}</strong> users
+          {(searchTerm || contactType) && <span className="directory-filter-badge">Filtered</span>}
+        </div>
+
+        <div className="directory-table-scroll" aria-busy={loading}>
+          <table className="table directory-table directory-table--users align-middle mb-0">
+            <thead>
               <tr>
-                <th>Sr</th>
-                <th onClick={() => handleSort("first_name")} style={{ cursor: "pointer" }}>
-                  First Name {getSortArrow("first_name")}
-                </th>
-                <th onClick={() => handleSort("last_name")} style={{ cursor: "pointer" }}>
-                  Last Name {getSortArrow("last_name")}
-                </th>
+                <th>Contact</th>
+                <th>Username</th>
                 <th>Email</th>
-                <th>User Name</th>
-                <th onClick={() => handleSort("role_name")} style={{ cursor: "pointer" }}>
-                  Role {getSortArrow("role_name")}
-                </th>
-                <th>Actions</th>
+                <th>Mobile</th>
+                <th>Contact Type</th>
+                <th>Entity</th>
+                <th>Status</th>
+                <th>Modules</th>
+                <th>Roles</th>
+                <th>Manager</th>
+                <th>Manager Email</th>
               </tr>
             </thead>
-
             <tbody>
-              {paginatedUsers.length === 0 ? (
+              {loading ? (
                 <tr>
-                  <td colSpan="7" className="text-muted">
-                    No users found
+                  <td colSpan="11" className="directory-table-empty">
+                    <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+                    Loading users...
                   </td>
                 </tr>
+              ) : users.length === 0 ? (
+                <tr><td colSpan="11" className="directory-table-empty">No users match your filters.</td></tr>
               ) : (
-                paginatedUsers.map((u, i) => (
-                  <tr key={u.id}>
-                    <td>{startIndex + i + 1}</td>
-                    <td>{u.first_name}</td>
-                    <td>{u.last_name}</td>
-                    <td>{u.email}</td>
-                    <td>{u.username}</td>
-                    <td>{u.role_name}</td>
-                    <td>
-                      <button
-                        className="btn btn-sm btn-outline-danger"
-                        onClick={() => deleteUser(u.id)}
-                      >
-                        Delete
-                      </button>
-                    </td>
+                users.map((user, index) => (
+                  <tr key={`${user.email}-${index}`}>
+                    <td className="directory-table-primary" title={user.contact_name || undefined}>{display(user.contact_name)}</td>
+                    <td title={user.username || undefined}>{display(user.username)}</td>
+                    <td title={user.email || undefined}>{display(user.email)}</td>
+                    <td>{display(user.mobile)}</td>
+                    <td title={user.contact_type || undefined}>{display(user.contact_type)}</td>
+                    <td title={user.entity || undefined}>{display(user.entity)}</td>
+                    <td><span className={`directory-status directory-status--${String(user.status).toLowerCase()}`}>{display(user.status)}</span></td>
+                    <td title={user.modules || undefined}>{display(user.modules)}</td>
+                    <td title={user.roles || undefined}>{display(user.roles)}</td>
+                    <td title={user.manager || undefined}>{display(user.manager)}</td>
+                    <td title={user.manager_email || undefined}>{display(user.manager_email)}</td>
                   </tr>
                 ))
               )}
@@ -190,59 +125,46 @@ function UserTable({
           </table>
         </div>
 
-        {/* 📄 Pagination */}
-        <div className="d-flex justify-content-between mt-3">
-          <span>
-            Showing {paginatedUsers.length} of {sortedUsers.length}
-          </span>
-
-          <div>
+        <div className="directory-table-footer">
+          <span>Showing {firstItem}–{lastItem} of {total}</span>
+          <div className="directory-table-pagination">
             <button
-              className="btn btn-sm btn-outline-secondary me-1"
-              disabled={currentPage === 1}
-              onClick={() => goToPage(currentPage - 1)}
+              type="button"
+              className="btn btn-outline-secondary btn-sm"
+              disabled={currentPage <= 1 || loading}
+              onClick={() => onPageChange(currentPage - 1)}
             >
-              Prev
+              Previous
             </button>
-
-            {[...Array(totalPages)].map((_, i) => (
-              <button
-                key={i}
-                className={`btn btn-sm me-1 ${
-                  currentPage === i + 1
-                    ? "btn-primary"
-                    : "btn-outline-secondary"
-                }`}
-                onClick={() => goToPage(i + 1)}
-              >
-                {i + 1}
-              </button>
-            ))}
-
+            <span>Page {currentPage} of {totalPages}</span>
             <button
-              className="btn btn-sm btn-outline-secondary"
-              disabled={currentPage === totalPages}
-              onClick={() => goToPage(currentPage + 1)}
+              type="button"
+              className="btn btn-outline-secondary btn-sm"
+              disabled={currentPage >= totalPages || loading}
+              onClick={() => onPageChange(currentPage + 1)}
             >
               Next
             </button>
           </div>
         </div>
-      </div>
+      </section>
     </Box>
   );
 }
 
 UserTable.propTypes = {
   users: PropTypes.array.isRequired,
-  deleteUser: PropTypes.func.isRequired,
+  contactTypes: PropTypes.array.isRequired,
+  contactType: PropTypes.string.isRequired,
+  onContactTypeChange: PropTypes.func.isRequired,
   currentPage: PropTypes.number.isRequired,
   itemsPerPage: PropTypes.number.isRequired,
+  total: PropTypes.number.isRequired,
+  loading: PropTypes.bool.isRequired,
   onPageChange: PropTypes.func.isRequired,
   onLimitChange: PropTypes.func.isRequired,
   onSearch: PropTypes.func.isRequired,
   searchTerm: PropTypes.string.isRequired,
-  handleExportExcel: PropTypes.func.isRequired,
 };
 
 export default UserTable;

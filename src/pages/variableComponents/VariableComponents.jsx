@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { Box, Checkbox, MenuItem, Select, Tab, Tabs } from "@mui/material";
 import "bootstrap/dist/css/bootstrap.min.css";
 import { toast } from "react-hot-toast";
@@ -9,6 +9,7 @@ import ComponentSettings from "./ComponentSettings";
 import EmployeePicker from "./EmployeePicker";
 import AuditHistory from "./AuditHistory";
 import { errorMessage, formatDecimal, formatPeriod, Modal, monthPeriod, triggerDownload } from "./shared";
+import { AppContext } from "../../context/AppContext";
 
 const currentMonth = () => {
   const now = new Date();
@@ -16,6 +17,7 @@ const currentMonth = () => {
 };
 const amountPattern = /^\d{1,10}(?:\.\d{1,2})?$/;
 const limit = 50;
+const payslipLockedMessage = "Unlock the employee payslip for this payroll month before changing variable components.";
 
 export default function VariableComponents() {
   const [tab, setTab] = useState(0);
@@ -60,6 +62,7 @@ export default function VariableComponents() {
 }
 
 function Workspace({ components, entities, componentId, setComponentId, history = false }) {
+  const { can } = useContext(AppContext);
   const [month, setMonth] = useState(currentMonth);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -151,13 +154,14 @@ function Workspace({ components, entities, componentId, setComponentId, history 
     if (isArrears && sourceMonths.some((source) => source > month)) { setErrors({ message: "An arrear source month cannot be after its payroll month.", rowErrors: [] }); return; }
     if (employees.length * sourceMonths.length > 5000) { setErrors({ message: "A request may contain at most 5,000 entries.", rowErrors: [] }); return; }
     const entries = employees.flatMap((emp) => sourceMonths.map((source) => ({ employee_id: emp.id, source_period: monthPeriod(source) })));
-    run(() => addItems({ component_id: component.id, payroll_period: period, entries }), { result: true, refresh: true });
+    run(() => addItems({ component_id: component.id, payroll_period: period, entries }), { result: true, refresh: true, refreshConflict: true });
   };
   const lock = (action, all = false) => {
     if (action === "unlock" && !unlockReason.trim()) { setErrors({ message: "An unlock reason is required.", rowErrors: [] }); return; }
     run(() => changeLocks({ action, component_id: component.id, payroll_period: period, ...(!all ? { item_ids: selected } : {}), ...(action === "unlock" ? { reason: unlockReason.trim() } : {}) }), { result: true, refresh: true });
   };
   const save = (row) => {
+    if (row.payslip_locked === true) { toast.error(payslipLockedMessage); return; }
     if (!amountPattern.test(drafts[row.id] || "")) { toast.error("Amount must be non-negative with up to 10 integer digits and 2 decimals."); return; }
     run(() => saveItem({ item_id: row.id, version: row.version, amount: drafts[row.id] }), { refresh: true, refreshConflict: true });
   };
@@ -171,10 +175,10 @@ function Workspace({ components, entities, componentId, setComponentId, history 
     : { type, ...filters }), { download: true });
   const upload = () => {
     if (!file || !/\.xlsx$/i.test(file.name) || file.size > 10 * 1024 * 1024) { setErrors({ message: "Select an .xlsx file up to 10 MB.", rowErrors: [] }); return; }
-    run(() => importWorkbook(componentId, period, file), { refresh: true, import: true });
+    run(() => importWorkbook(componentId, period, file), { result: true, refresh: true, import: true, refreshConflict: true });
   };
-  const openSelected = rows.filter((row) => selected.includes(row.id) && row.status === "OPEN");
-  const lockedSelected = rows.filter((row) => selected.includes(row.id) && row.status === "LOCKED");
+  const openSelected = rows.filter((row) => selected.includes(row.id) && row.status === "OPEN" && row.payslip_locked !== true);
+  const lockedSelected = rows.filter((row) => selected.includes(row.id) && row.status === "LOCKED" && row.payslip_locked !== true);
 
   return <>
     <div className="row g-3 mb-3 align-items-start">
@@ -207,14 +211,15 @@ function Workspace({ components, entities, componentId, setComponentId, history 
     </div>
     <div className="d-flex flex-wrap gap-2 mb-3">
       {!history && <>
-        <button className="btn btn-primary" disabled={!component || Number(component.active) !== 1 || !period || busy || loading} onClick={() => openModal("add")}>Add employees</button>
-        <button className="btn btn-outline-primary" disabled={!component || !period || busy || loading} onClick={() => openModal("template")}>Excel template</button>
-        <button className="btn btn-outline-primary" disabled={!component || !period || busy || loading} onClick={() => openModal("import")}>Import Excel</button>
-        <button className="btn btn-success" disabled={!openSelected.length || openSelected.length !== selected.length || busy || loading} onClick={() => openModal("lock")}>Lock selected</button>
-        <button className="btn btn-outline-success" disabled={!component || !period || busy || loading} onClick={() => openModal("lockAll")}>Lock all valid</button>
-        <button className="btn btn-outline-warning" disabled={!lockedSelected.length || lockedSelected.length !== selected.length || busy || loading} onClick={() => openModal("unlock")}>Unlock selected</button>
+        {can("variable_component.prepare") && <button className="btn btn-primary" disabled={!component || Number(component.active) !== 1 || !period || busy || loading} onClick={() => openModal("add")}>Add employees</button>}
+        {can("variable_component.prepare") && <button className="btn btn-outline-primary" disabled={!component || !period || busy || loading} onClick={() => openModal("template")}>Excel template</button>}
+        {can("variable_component.prepare") && <button className="btn btn-outline-primary" disabled={!component || !period || busy || loading} onClick={() => openModal("import")}>Import Excel</button>}
+        {can("variable_component.lock") && <button className="btn btn-success" disabled={!openSelected.length || openSelected.length !== selected.length || busy || loading} onClick={() => openModal("lock")}>Lock selected</button>}
+        {can("variable_component.lock") && <button className="btn btn-outline-success" disabled={!component || !period || busy || loading} onClick={() => openModal("lockAll")}>Lock all valid</button>}
+        {can("variable_component.lock") && <button className="btn btn-outline-warning" disabled={!lockedSelected.length || lockedSelected.length !== selected.length || busy || loading} onClick={() => openModal("unlock")}>Unlock selected</button>}
       </>}
       <button className="btn btn-outline-secondary" disabled={busy || (!history && (!component || !period)) || (!!from && !!to && from > to)} onClick={() => download("report")}>Export filtered report</button>
+      <button className="btn btn-outline-secondary" disabled={busy || loading || (!history && (!component || !period))} onClick={refresh}>Refresh entries</button>
     </div>
     {history && <p className="text-muted">Date filters use payroll months. Open totals in reports are previews and are separate from locked totals.</p>}
     {loadError && <div className="alert alert-danger" role="alert">{loadError} <button className="btn btn-sm btn-outline-danger ms-2" onClick={refresh}>Retry loading entries</button></div>}
@@ -223,9 +228,9 @@ function Workspace({ components, entities, componentId, setComponentId, history 
       <tbody>{rows.map((row) => <tr key={row.id}>
         {!history && <td><input type="checkbox" aria-label={`Select entry ${row.id}`} checked={selected.includes(row.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))} /></td>}
         <td>{row.employee_name} <small>({row.emp_code})</small></td><td>{row.entity_name}</td><td>{row.component_name}</td><td>{formatPeriod(row.payroll_period)}</td><td>{formatPeriod(row.source_period)}</td>
-        <td>{!history && row.status === "OPEN" ? <div className="d-flex gap-1"><input aria-label={`Amount for entry ${row.id}`} className="form-control form-control-sm" style={{ minWidth: 100 }} inputMode="decimal" value={drafts[row.id] ?? ""} onChange={(e) => setDrafts({ ...drafts, [row.id]: e.target.value })} /><button className="btn btn-sm btn-outline-primary" disabled={busy} onClick={() => save(row)}>Save</button></div> : row.amount ?? "—"}</td>
+        <td>{!history && row.status === "OPEN" && can("variable_component.prepare") ? <div className="d-flex gap-1"><input aria-label={`Amount for entry ${row.id}`} className="form-control form-control-sm" style={{ minWidth: 100 }} inputMode="decimal" value={drafts[row.id] ?? ""} disabled={busy || row.payslip_locked === true} onChange={(e) => setDrafts({ ...drafts, [row.id]: e.target.value })} /><button className="btn btn-sm btn-outline-primary" disabled={busy || row.payslip_locked === true} onClick={() => save(row)}>Save</button></div> : row.amount ?? "—"}{row.payslip_locked === true && <small className="d-block text-danger mt-1">{payslipLockedMessage}</small>}</td>
         <td>{formatDecimal(row.displayed_pf_amount)}{row.status === "OPEN" && <small className="d-block text-muted">Preview</small>}</td><td>{formatDecimal(row.displayed_esi_amount)}{row.status === "OPEN" && <small className="d-block text-muted">Preview</small>}</td><td><span className={`badge ${row.status === "LOCKED" ? "bg-success" : "bg-warning text-dark"}`}>{row.status}</span></td>
-        <td><div className="d-flex gap-1"><button className="btn btn-sm btn-outline-secondary" onClick={() => openModal("audit", row)}>Audit</button>{!history && row.status === "OPEN" && <button className="btn btn-sm btn-outline-danger" onClick={() => openModal("remove", row)}>Remove</button>}</div></td>
+        <td><div className="d-flex gap-1"><button className="btn btn-sm btn-outline-secondary" onClick={() => openModal("audit", row)}>Audit</button>{can("variable_component.prepare") && !history && row.status === "OPEN" && <button className="btn btn-sm btn-outline-danger" disabled={busy || row.payslip_locked === true} onClick={() => openModal("remove", row)}>Remove</button>}</div></td>
       </tr>)}
       {!rows.length && <tr><td colSpan={history ? 10 : 11} className="text-center">{!history && !component ? "Select a component and payroll month." : "No entries found."}</td></tr>}</tbody>
     </table></div>}
@@ -244,24 +249,25 @@ function Workspace({ components, entities, componentId, setComponentId, history 
           </fieldset>
           <p className="text-muted mt-2">An entry will be added for each selected employee and source month. Source months on existing entries cannot be changed.</p></>}
         {modal === "template" && <><p>The template includes all open entries for this component and payroll month, regardless of filters or pagination (maximum 5,000 entries).</p><ul><li>Select employees and source months first.</li><li>Enter an amount in every row, including explicit zero.</li><li>Do not alter identity fields, template ID or headers, or use formulas.</li><li>Templates expire after seven days. Download a fresh template after adding, editing, removing or locking entries.</li></ul></>}
-        {modal === "import" && <><p>Upload the completed template. The import is all-or-nothing; entries remain open after import.</p><label htmlFor="variable-workbook" className="form-label">Excel workbook (.xlsx, max 10 MB)</label><input id="variable-workbook" type="file" accept=".xlsx" className="form-control" onChange={(e) => setFile(e.target.files[0] || null)} /></>}
-        {modal === "lock" && !details && <p>Lock {selected.length} selected open entries? Invalid entries will remain open.</p>}
+        {modal === "import" && !details && <><p>Upload the completed template. Invalid rows prevent the import, while validated rows protected by a locked payslip are skipped.</p><label htmlFor="variable-workbook" className="form-label">Excel workbook (.xlsx, max 10 MB)</label><input id="variable-workbook" type="file" accept=".xlsx" className="form-control" onChange={(e) => setFile(e.target.files[0] || null)} /></>}
+        {modal === "lock" && !details && <p>Lock {selected.length} selected open entries? Invalid entries and entries protected by a locked payslip will remain open.</p>}
         {modal === "lockAll" && !details && <p>Lock all valid open entries for this component and payroll month, including entries outside the current filters and page? Invalid entries will remain open.</p>}
         {modal === "unlock" && !details && <><p>Unlock {selected.length} selected entries? Settings for this month remain frozen.</p><label htmlFor="unlock-reason" className="form-label">Reason</label><textarea id="unlock-reason" className="form-control" value={unlockReason} onChange={(e) => setUnlockReason(e.target.value)} required /></>}
         {modal === "remove" && <p>Remove the open entry for {target?.employee_name} ({formatPeriod(target?.source_period)})?</p>}
         {resultMessage && <p>{resultMessage}</p>}
-        {details && modal === "add" && <ul>{details.map((item, i) => <li key={i}>Entry {item.item_id}: {item.result === "EXISTS" ? "Already exists" : item.result === "REACTIVATE" ? "Reactivated" : item.result === "CREATE" ? "Created" : item.result}</li>)}</ul>}
-        {details && ["lock", "lockAll", "unlock"].includes(modal) && <><p>{details.locked_count != null ? `Locked: ${details.locked_count}` : `Unlocked: ${details.unlocked_count}`}</p>{details.totals && <p>Amount: {details.totals.amount} · PF: {formatDecimal(details.totals.pf)} · ESI: {formatDecimal(details.totals.esi)}</p>}{(details.skipped || []).map((item, i) => <div className="text-danger" key={i}>Entry {item.item_id}: {item.error}</div>)}{(details.warnings || []).map((warning, i) => <div className="text-warning" key={i}>{typeof warning === "string" ? warning : JSON.stringify(warning)}</div>)}</>}
+        {details && modal === "add" && <ul>{details.map((item, i) => <li key={i} className={item.result === "SKIPPED" ? "text-danger" : ""}>{item.item_id ? `Entry ${item.item_id}` : `Employee ${item.employee_id || "unknown"} (${formatPeriod(item.source_period)})`}: {item.result === "EXISTS" ? "Already exists" : item.result === "REACTIVATE" ? "Reactivated" : item.result === "CREATE" ? "Created" : item.result === "SKIPPED" ? `Skipped — ${item.error}` : item.result}</li>)}</ul>}
+        {details && modal === "import" && <><p>Rows: {details.row_count} · Imported: {details.imported_count} · Skipped: {details.skipped_count ?? (details.skipped || []).length}</p>{(details.skipped || []).map((item, i) => <div className="text-danger" key={i}>{item.item_id ? `Entry ${item.item_id}` : `Employee ${item.employee_id || "unknown"}`}: {item.error}</div>)}</>}
+        {details && ["lock", "lockAll", "unlock"].includes(modal) && <><p>{details.locked_count != null ? `Locked: ${details.locked_count}` : `Unlocked: ${details.unlocked_count}`}</p>{details.totals && <p>Amount: {details.totals.amount} · PF: {formatDecimal(details.totals.pf)} · ESI: {formatDecimal(details.totals.esi)}</p>}{(details.skipped || []).map((item, i) => <div className="text-danger" key={i}>{item.item_id ? `Entry ${item.item_id}` : `Employee ${item.employee_id || "unknown"}`}: {item.error}</div>)}{(details.warnings || []).map((warning, i) => <div className="text-warning" key={i}>{typeof warning === "string" ? warning : JSON.stringify(warning)}</div>)}</>}
         {modal === "audit" && (details ? details.length ? <AuditHistory entries={details} item={target} entities={entities} /> : <p>No audit history found.</p> : busy ? <p>Loading history…</p> : null)}
       </div>
       <div className="modal-footer"><button className="btn btn-secondary" disabled={busy} onClick={() => setModal("")}>{details || modal === "audit" ? "Close" : "Cancel"}</button>
         {!details && modal === "add" && <button className="btn btn-primary" disabled={busy} onClick={addEntries}>Add entries</button>}
         {modal === "template" && <button className="btn btn-primary" disabled={busy} onClick={() => download("template")}>Download template</button>}
-        {modal === "import" && <button className="btn btn-primary" disabled={busy} onClick={upload}>Import</button>}
+        {modal === "import" && !details && <button className="btn btn-primary" disabled={busy} onClick={upload}>Import</button>}
         {!details && modal === "lock" && <button className="btn btn-success" disabled={busy} onClick={() => lock("lock")}>Lock</button>}
         {!details && modal === "lockAll" && <button className="btn btn-success" disabled={busy} onClick={() => lock("lock", true)}>Lock all valid</button>}
         {!details && modal === "unlock" && <button className="btn btn-warning" disabled={busy} onClick={() => lock("unlock")}>Unlock</button>}
-        {modal === "remove" && <button className="btn btn-danger" disabled={busy} onClick={() => run(() => removeItem({ item_id: target.id, version: target.version }), { refresh: true, refreshConflict: true })}>Remove</button>}
+        {modal === "remove" && <button className="btn btn-danger" disabled={busy || target?.payslip_locked === true} onClick={() => run(() => removeItem({ item_id: target.id, version: target.version }), { refresh: true, refreshConflict: true })}>Remove</button>}
       </div>
     </Modal>}
   </>;

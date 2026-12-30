@@ -12,11 +12,14 @@ import { toast } from "react-hot-toast";
 import { saveAs } from "file-saver";
 
 import { AppContext } from "../../context/AppContext";
+import { getDepartmentCombo } from "../../services/admin/departmentService";
+import { getDesignationCombo } from "../../services/admin/designationService";
+import { getEntityCombo } from "../../services/admin/entityService";
+import { getOfficeLocationCombo } from "../../services/admin/officeLocationService";
 import {
   addEmployee,
   deactivateEmployee,
   exportEmployees,
-  getActivePaginatedEmployees,
   getEmployeeById,
   getEmployees,
   updateEmployee,
@@ -29,6 +32,7 @@ const getInitialFormData = () => ({
   designationId: "",
   firstName: "",
   lastName: "",
+  gender: "",
   displayName: "",
   dob: "",
   personalEmail: "",
@@ -67,6 +71,45 @@ const normalizeEmployeeType = (employeeType) => {
   return "Regular";
 };
 
+const initialFilters = {
+  entityId: "",
+  departmentId: "",
+  designationId: "",
+  officeLocationId: "",
+  status: "",
+  attendanceMode: "",
+  tdsApplicable: "",
+  payrollEligible: "",
+  payrollPeriod: "",
+};
+
+const normalizeCombo = (response, wrappedProperty) => {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.[wrappedProperty])) return response[wrappedProperty];
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.data?.[wrappedProperty])) {
+    return response.data[wrappedProperty];
+  }
+  if (Array.isArray(response?.data?.data)) return response.data.data;
+  return [];
+};
+
+const getRequestFilters = (filters) => ({
+  ...(filters.departmentId ? { department_id: Number(filters.departmentId) } : {}),
+  ...(filters.designationId ? { designation_id: Number(filters.designationId) } : {}),
+  ...(filters.entityId ? { entity_id: Number(filters.entityId) } : {}),
+  ...(filters.officeLocationId ? { office_location_id: Number(filters.officeLocationId) } : {}),
+  ...(filters.status ? { status: filters.status } : {}),
+  ...(filters.attendanceMode ? { attendance_mode: filters.attendanceMode } : {}),
+  ...(filters.tdsApplicable !== "" ? { tds_applicable: filters.tdsApplicable } : {}),
+  ...(filters.payrollEligible !== "" && filters.payrollPeriod
+    ? {
+        payroll_eligible: filters.payrollEligible,
+        payroll_period: filters.payrollPeriod,
+      }
+    : {}),
+});
+
 const getFormDataFromEmployee = (employee) => ({
   id: employee.id || employee.employee_id || "",
   emp_status: employee.emp_status,
@@ -76,6 +119,7 @@ const getFormDataFromEmployee = (employee) => ({
   designationId: employee.designation_id || employee.designationId || "",
   firstName: employee.first_name || employee.firstName || "",
   lastName: employee.last_name || employee.lastName || "",
+  gender: employee.gender || "",
   displayName: employee.display_name || employee.displayName || "",
   dob: employee.dob || "",
   personalEmail: employee.personal_email || employee.personalEmail || "",
@@ -117,14 +161,25 @@ const getFormDataFromEmployee = (employee) => ({
 });
 
 const Employee = () => {
-  const { userData } = useContext(AppContext);
+  const appContext = useContext(AppContext);
+  const userData = appContext?.userData;
+  const can = appContext?.can || (() => true);
 
   const [employees, setEmployees] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [searchTerm, setSearchTerm] = useState("");
-  const [showActiveOnly, setShowActiveOnly] = useState(false);
+  const [filters, setFilters] = useState(initialFilters);
+  const [appliedFilters, setAppliedFilters] = useState({});
+  const [filterOptions, setFilterOptions] = useState({
+    entities: [],
+    departments: [],
+    designations: [],
+    officeLocations: [],
+  });
+  const [filterOptionsLoading, setFilterOptionsLoading] = useState(true);
+  const [filterError, setFilterError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const [openForm, setOpenForm] = useState(false);
@@ -142,30 +197,85 @@ const Employee = () => {
   const [editLoading, setEditLoading] = useState(false);
   const lastSavedPayload = useRef(null);
   const editRequest = useRef(0);
+  const filterOptionsRequest = useRef(null);
+  const employeeRequest = useRef(0);
 
   const fetchEmployees = useCallback(async (pageOverride, limitOverride) => {
     const activePage = pageOverride ?? page;
     const activeLimit = limitOverride ?? limit;
+    const request = ++employeeRequest.current;
 
     setLoading(true);
+    setFilterError("");
     try {
-      const fetchEmployeesRequest = showActiveOnly
-        ? getActivePaginatedEmployees
-        : getEmployees;
-      const response = await fetchEmployeesRequest(activePage, activeLimit);
+      const response = await getEmployees(
+        activePage,
+        activeLimit,
+        getRequestFilters(filters)
+      );
+      if (request !== employeeRequest.current) return;
       setEmployees(response.employees || []);
       setTotal(response.total || 0);
+      setAppliedFilters(response.applied_filters || {});
     } catch (error) {
+      if (request !== employeeRequest.current) return;
       console.error("Failed to fetch employees:", error);
-      toast.error("Failed to load employees");
+      setEmployees([]);
+      setTotal(0);
+      setAppliedFilters({});
+      if (error?.response?.status === 400) {
+        setFilterError(
+          error.response.data?.error ||
+          error.response.data?.message ||
+          "The selected filters are invalid."
+        );
+      } else {
+        toast.error("Failed to load employees");
+      }
     } finally {
-      setLoading(false);
+      if (request === employeeRequest.current) setLoading(false);
     }
-  }, [page, limit, showActiveOnly]);
+  }, [page, limit, filters]);
 
   useEffect(() => {
     fetchEmployees();
   }, [fetchEmployees]);
+
+  useEffect(() => {
+    let active = true;
+
+    if (!filterOptionsRequest.current) {
+      filterOptionsRequest.current = Promise.all([
+        getEntityCombo(["id", "entity_name"]),
+        getDepartmentCombo(),
+        getDesignationCombo(),
+        getOfficeLocationCombo(),
+      ]);
+    }
+
+    filterOptionsRequest.current
+      .then(([entityResponse, departmentResponse, designationResponse, officeResponse]) => {
+        if (!active) return;
+        setFilterOptions({
+          entities: normalizeCombo(entityResponse, "entities"),
+          departments: normalizeCombo(departmentResponse, "departments"),
+          designations: normalizeCombo(designationResponse, "designations"),
+          officeLocations: normalizeCombo(officeResponse, "office_locations"),
+        });
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error("Failed to load employee filters:", error);
+        toast.error("Failed to load employee filters");
+      })
+      .finally(() => {
+        if (active) setFilterOptionsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (payload, tds) => {
     setSaving(true);
@@ -364,8 +474,19 @@ const Employee = () => {
     setPage(1);
   };
 
-  const handleActiveFilterChange = (enabled) => {
-    setShowActiveOnly(enabled);
+  const handleFilterChange = (name, value) => {
+    setFilters((current) => {
+      const next = { ...current, [name]: value };
+      if (name === "payrollPeriod" && !value) {
+        next.payrollEligible = "";
+      }
+      return next;
+    });
+    setPage(1);
+  };
+
+  const handleClearFilters = () => {
+    setFilters(initialFilters);
     setPage(1);
   };
 
@@ -409,7 +530,7 @@ const Employee = () => {
         <div className="col-md-12">
           <div className="d-flex justify-content-end gap-2 mt-4 flex-wrap">
             {editLoading && <span role="status">Loading employee details...</span>}
-            <button
+            {can("employee.manage.all") && <><button
               className="btn btn-outline-success"
               onClick={() => setOpenImportModal(true)}
             >
@@ -420,7 +541,7 @@ const Employee = () => {
               onClick={handleAdd}
             >
               + Create Employee
-            </button>
+            </button></>}
           </div>
 
           <EmployeeTable
@@ -433,8 +554,13 @@ const Employee = () => {
             onLimitChange={handleLimitChange}
             onSearch={handleSearchChange}
             searchTerm={searchTerm}
-            showActiveOnly={showActiveOnly}
-            onActiveFilterChange={handleActiveFilterChange}
+            filters={filters}
+            filterOptions={filterOptions}
+            filterOptionsLoading={filterOptionsLoading}
+            appliedFilters={appliedFilters}
+            filterError={filterError}
+            onFilterChange={handleFilterChange}
+            onClearFilters={handleClearFilters}
             onView={handleView}
             onEdit={handleEdit}
             onExport={handleExport}

@@ -1,0 +1,263 @@
+.directory-table-card {
+  overflow: hidden;
+  color: #1e293b;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.875rem;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+}
+
+.directory-table-toolbar {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.7fr) minmax(210px, 1fr) 130px;
+  gap: 1rem;
+  align-items: end;
+  padding: 1.25rem;
+}
+
+.directory-table-toolbar .form-control,
+.directory-table-toolbar .form-select {
+  min-height: 42px;
+  border-color: #cbd5e1;
+  border-radius: 0.5rem;
+}
+
+.directory-table-label {
+  display: block;
+  margin-bottom: 0.4rem;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.directory-table-summary {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.65rem 1.25rem;
+  color: #64748b;
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 0.82rem;
+}
+
+.directory-table-summary strong {
+  color: #0f172a;
+}
+
+.directory-filter-badge {
+  padding: 0.15rem 0.5rem;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 0.72rem;
+}
+
+.directory-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.directory-table {
+  table-layout: fixed;
+  color: #1e293b;
+  font-size: 0.85rem;
+}
+
+.directory-table--contacts {
+  width: 2280px;
+}
+
+.directory-table--users {
+  width: 1980px;
+}
+
+.directory-table > :not(caption) > * > * {
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid #e8edf3;
+  background: #fff;
+  box-shadow: none;
+  text-align: left;
+}
+
+.directory-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  color: #f8fafc;
+  border-right: 1px solid #374151;
+  border-bottom: 1px solid #334155;
+  background: #1f2937;
+  font-size: 0.73rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.directory-table tbody td {
+  overflow: hidden;
+  color: #334155;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.directory-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.directory-table tbody tr:hover td {
+  background: #f8fafc;
+}
+
+.directory-table thead th:first-child,
+.directory-table tbody td:first-child {
+  position: sticky;
+  left: 0;
+}
+
+.directory-table thead th:first-child {
+  z-index: 3;
+}
+
+.directory-table tbody td:first-child {
+  z-index: 1;
+  box-shadow: 1px 0 0 #e2e8f0;
+}
+
+.directory-table tbody tr:hover td:first-child {
+  background: #f8fafc;
+}
+
+.directory-table .directory-table-primary {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.directory-table--contacts th:nth-child(1),
+.directory-table--contacts td:nth-child(1) { width: 170px; }
+.directory-table--contacts th:nth-child(2),
+.directory-table--contacts td:nth-child(2) { width: 240px; }
+.directory-table--contacts th:nth-child(3),
+.directory-table--contacts td:nth-child(3) { width: 240px; }
+.directory-table--contacts th:nth-child(4),
+.directory-table--contacts td:nth-child(4) { width: 130px; }
+.directory-table--contacts th:nth-child(5),
+.directory-table--contacts td:nth-child(5),
+.directory-table--contacts th:nth-child(12),
+.directory-table--contacts td:nth-child(12),
+.directory-table--contacts th:nth-child(13),
+.directory-table--contacts td:nth-child(13) { width: 130px; }
+.directory-table--contacts th:nth-child(6),
+.directory-table--contacts td:nth-child(6) { width: 180px; }
+.directory-table--contacts th:nth-child(7),
+.directory-table--contacts td:nth-child(7) { width: 110px; }
+.directory-table--contacts th:nth-child(8),
+.directory-table--contacts td:nth-child(8) { width: 230px; }
+.directory-table--contacts th:nth-child(9),
+.directory-table--contacts td:nth-child(9),
+.directory-table--contacts th:nth-child(10),
+.directory-table--contacts td:nth-child(10) { width: 180px; }
+.directory-table--contacts th:nth-child(11),
+.directory-table--contacts td:nth-child(11) { width: 250px; }
+
+.directory-table--users th:nth-child(1),
+.directory-table--users td:nth-child(1),
+.directory-table--users th:nth-child(10),
+.directory-table--users td:nth-child(10) { width: 180px; }
+.directory-table--users th:nth-child(2),
+.directory-table--users td:nth-child(2),
+.directory-table--users th:nth-child(3),
+.directory-table--users td:nth-child(3),
+.directory-table--users th:nth-child(11),
+.directory-table--users td:nth-child(11) { width: 230px; }
+.directory-table--users th:nth-child(4),
+.directory-table--users td:nth-child(4),
+.directory-table--users th:nth-child(5),
+.directory-table--users td:nth-child(5) { width: 140px; }
+.directory-table--users th:nth-child(6),
+.directory-table--users td:nth-child(6) { width: 220px; }
+.directory-table--users th:nth-child(7),
+.directory-table--users td:nth-child(7) { width: 100px; }
+.directory-table--users th:nth-child(8),
+.directory-table--users td:nth-child(8) { width: 140px; }
+.directory-table--users th:nth-child(9),
+.directory-table--users td:nth-child(9) { width: 190px; }
+
+.directory-status {
+  display: inline-flex;
+  padding: 0.25rem 0.58rem;
+  color: #475569;
+  border: 1px solid #dbe3ec;
+  border-radius: 999px;
+  background: #f8fafc;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.directory-status--active {
+  color: #166534;
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.directory-status--inactive,
+.directory-status--disabled,
+.directory-status--exited {
+  color: #991b1b;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.directory-table-empty {
+  height: 140px;
+  color: #64748b !important;
+  text-align: center !important;
+}
+
+.directory-table-footer {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1.25rem;
+  color: #475569;
+  border-top: 1px solid #e2e8f0;
+  background: #fff;
+  font-size: 0.82rem;
+}
+
+.directory-table-pagination {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.directory-table-pagination span {
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .directory-table-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .directory-table-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .directory-table-pagination {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .directory-table thead th:first-child,
+  .directory-table tbody td:first-child {
+    position: static;
+    box-shadow: none;
+  }
+}

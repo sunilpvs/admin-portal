@@ -1,4 +1,5 @@
 import { formatDecimal, formatPeriod } from "./shared";
+import { formatDisplayDateTime } from "../../utils/dateFormat";
 
 const actions = {
   CREATE: "Entry added",
@@ -14,12 +15,7 @@ const fields = [
   ["amount", "Amount"],
   ["status", "Status"],
   ["source_period", "Source month"],
-  ["payroll_period", "Payroll month"],
   ["source", "Entry method"],
-  ["pf_amount", "PF"],
-  ["esi_amount", "ESI"],
-  ["component_name_snapshot", "Component"],
-  ["entity_id_snapshot", "Entity"],
 ];
 
 const parseValues = (value) => {
@@ -44,40 +40,47 @@ const displayValue = (key, value, entities) => {
   return String(value);
 };
 
-const auditDate = (value) => {
-  if (!value) return "Date unavailable";
-  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?))?$/);
-  if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return String(value);
-  const month = new Date(2000, Number(match[2]) - 1, 1).toLocaleString("en-IN", { month: "long" });
-  return `${match[3]} ${month} ${match[1]}${match[4] ? `, ${match[4]}` : ""}`;
-};
+const actorName = (entry) => entry.acted_by || (entry.acted_by_id != null ? `User ${entry.acted_by_id}` : "—");
 
 export default function AuditHistory({ entries, item, entities }) {
   return <>
     <div className="mb-3">
       <strong>{item.employee_name} ({item.emp_code})</strong>
-      <div>{item.component_name} · Payroll: {formatPeriod(item.payroll_period)} · Source: {formatPeriod(item.source_period)}</div>
+      <div className="text-muted">{item.component_name} · Payroll: {formatPeriod(item.payroll_period)} · Source: {formatPeriod(item.source_period)}</div>
     </div>
-    {entries.map((entry) => {
-      const before = parseValues(entry.before_values);
-      const after = parseValues(entry.after_values);
-      const changes = fields.filter(([key]) => {
-        const hasBefore = before.values && Object.prototype.hasOwnProperty.call(before.values, key);
-        const hasAfter = after.values && Object.prototype.hasOwnProperty.call(after.values, key);
-        if (!before.values) return hasAfter && after.values[key] != null;
-        if (!after.values) return hasBefore && before.values[key] != null;
-        return hasBefore && hasAfter && String(before.values[key]) !== String(after.values[key]);
-      });
-      return <div className="border rounded p-3 mb-3" key={entry.id}>
-        <div className="d-flex flex-wrap justify-content-between gap-2"><strong>{actions[entry.action] || String(entry.action || "Entry updated").replace(/_/g, " ")}</strong><span className="text-muted">{auditDate(entry.acted_at)}</span></div>
-        {entry.acted_by != null && <div className="text-muted small">By user #{entry.acted_by}</div>}
-        {entry.reason && <div className="mt-2"><strong>Reason:</strong> {entry.reason}</div>}
-        {before.invalid || after.invalid ? <div className="text-danger mt-2">Change details are unavailable.</div> : changes.length > 0 ?
-          <div className="table-responsive mt-2"><table className="table table-sm table-bordered mb-0">
-            <thead className="table-light"><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
-            <tbody>{changes.map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{displayValue(key, before.values?.[key], entities)}</td><td>{displayValue(key, after.values?.[key], entities)}</td></tr>)}</tbody>
-          </table></div> : <div className="text-muted mt-2">No displayable field changes.</div>}
-      </div>;
-    })}
+    <div className="table-responsive">
+      <table className="table table-bordered table-hover align-middle mb-0">
+        <thead className="table-light"><tr><th>Action</th><th>Change</th><th>Actor</th><th>Date / time</th><th>Reason</th></tr></thead>
+        <tbody>{entries.map((entry) => {
+          const before = parseValues(entry.before_values);
+          const after = parseValues(entry.after_values);
+          const changes = fields.filter(([key]) => {
+            const hasBefore = before.values && Object.prototype.hasOwnProperty.call(before.values, key);
+            const hasAfter = after.values && Object.prototype.hasOwnProperty.call(after.values, key);
+            if (!before.values) return hasAfter && after.values[key] != null;
+            if (!after.values) return hasBefore && before.values[key] != null;
+            return hasBefore && hasAfter && String(before.values[key] ?? "") !== String(after.values[key] ?? "");
+          });
+          const changeText = before.invalid || after.invalid
+            ? "Change details are unavailable."
+            : changes.length
+              ? changes.map(([key, label]) => {
+                const previous = displayValue(key, before.values?.[key], entities);
+                const next = displayValue(key, after.values?.[key], entities);
+                if (before.values?.[key] == null || before.values?.[key] === "") return `${label}: ${next}`;
+                if (after.values?.[key] == null || after.values?.[key] === "") return `${label}: ${previous}`;
+                return `${label}: ${previous} → ${next}`;
+              })
+              : "No displayable field changes.";
+          return <tr key={entry.id}>
+            <td>{actions[entry.action] || String(entry.action || "Entry updated").replace(/_/g, " ")}</td>
+            <td>{changeText.map ? changeText.map((line) => <div key={line}>{line}</div>) : changeText}</td>
+            <td>{actorName(entry)}</td>
+            <td>{formatDisplayDateTime(entry.acted_at)}</td>
+            <td style={{ overflowWrap: "anywhere" }}>{entry.reason?.trim() || "—"}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
   </>;
 }

@@ -32,6 +32,12 @@ const getErrorMessage = (error, fallback) =>
       : JSON.stringify(error.response.data.errors)
     : fallback);
 
+const getImportRowErrors = (result) =>
+  Object.values(result?.errors || {}).reduce(
+    (rows, value) => (Array.isArray(value) ? rows.concat(value) : rows),
+    []
+  );
+
 const SalaryImportModal = ({ close, onImportComplete }) => {
   const fileInputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
@@ -121,7 +127,17 @@ const SalaryImportModal = ({ close, onImportComplete }) => {
       const result = await importSalaryExcel(formData);
 
       setImportResult(result);
-      toast.success(result.message || "Data imported successfully.");
+      const rowErrors = getImportRowErrors(result);
+      if (rowErrors.length > 0) {
+        const errorCount = rowErrors.length;
+        toast.error(
+          `${result.message || "Import completed."} ${errorCount} affected ${
+            errorCount === 1 ? "row was" : "rows were"
+          } skipped.`
+        );
+      } else {
+        toast.success(result.message || "Data imported successfully.");
+      }
       onImportComplete?.();
     } catch (error) {
       console.error("Salary import failed:", error);

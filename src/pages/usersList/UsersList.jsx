@@ -88,7 +88,7 @@ const UsersList = () => {
   };
 
 
-  const handleDeleteUser = async (email, module_id) => {
+  const handleDeleteUser = async (email, module_id, role_id) => {
     try {
       const confirmed = window.confirm(`Are you sure you want to delete ${email}?`);
       if (!confirmed) return;
@@ -96,6 +96,7 @@ const UsersList = () => {
       const payload = {
         email,
         user_module: module_id,
+        user_role: role_id,
       };
 
       const token_resp = await getUserDetails();
@@ -105,12 +106,6 @@ const UsersList = () => {
         toast.error("You cannot delete yourself!");
         return;
       }
-
-      if (module_id === 2) {
-        toast.error("Default module access cannot be deleted");
-      }
-
-
 
       await deleteUser({ data: payload });
       toast.success("User deleted successfully!");

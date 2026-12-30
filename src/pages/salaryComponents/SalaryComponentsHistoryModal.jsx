@@ -1,4 +1,5 @@
 import PropTypes from "prop-types";
+import { formatDisplayDate } from "../../utils/dateFormat";
 
 const formatCurrency = (value) => {
   if (value === null || value === undefined || value === "") return "—";
@@ -8,10 +9,11 @@ const formatCurrency = (value) => {
     : value;
 };
 
-const formatDate = (value) => {
-  if (!value) return "—";
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  return match ? `${match[3]}-${match[2]}-${match[1]}` : value;
+const formatDate = (value, field) => {
+  if (value === null || value === "") {
+    return field === "effective_to" ? "No end date" : "—";
+  }
+  return formatDisplayDate(value);
 };
 
 const SalaryComponentsHistoryModal = ({
@@ -21,29 +23,38 @@ const SalaryComponentsHistoryModal = ({
   activeComponent,
   close,
 }) => (
-  <div className="modal d-block" tabIndex="-1" style={{ background: "rgba(0,0,0,0.5)" }}>
-    <div className="modal-dialog modal-dialog-centered modal-xl">
-      <div className="modal-content">
+  <div className="modal d-block" tabIndex="-1" style={{ background: "rgba(0,0,0,0.5)", zIndex: 11001, padding: "0.5rem" }}>
+    <div
+      className="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Salary component history"
+      style={{ width: "calc(100vw - 2rem)", maxWidth: "1140px", zIndex: 11001 }}
+    >
+      <div className="modal-content text-body" style={{ maxHeight: "calc(100vh - 2rem)" }}>
         <div className="modal-header bg-light">
-          <h5 className="modal-title fw-semibold">
-            Salary Components History
-            {employee ? ` — ${employee.employee_code || ""} ${employee.employee_name || ""}` : ""}
-          </h5>
-          <button type="button" className="btn-close" onClick={close} aria-label="Close"></button>
+          <div>
+            <h5 className="modal-title fw-semibold">Salary component history</h5>
+            <div className="small text-body mt-1">
+              {employee?.employee_name || "—"}{employee?.employee_code ? ` (${employee.employee_code})` : ""}
+            </div>
+          </div>
+          <button type="button" className="btn-close" onClick={close} aria-label="Close" />
         </div>
         <div className="modal-body">
+          <p className="small text-muted">The active salary-component revision is highlighted.</p>
           {loading ? (
-            <p className="text-muted mb-0">Loading salary component history...</p>
+            <div className="text-center py-4" role="status">Loading component revisions...</div>
           ) : components.length === 0 ? (
-            <p className="text-muted mb-0">No salary component history found for this employee.</p>
+            <p className="text-muted">No salary component history found for this employee.</p>
           ) : (
             <div className="table-responsive">
-              <table className="table table-sm table-bordered align-middle text-center">
-                <thead className="table-dark">
+              <table className="table table-bordered align-middle text-center text-nowrap">
+                <thead className="table-light">
                   <tr>
                     <th>Basic</th><th>HRA</th><th>Other Allowances</th><th>Gross</th>
-                    <th>ESI</th><th>PF</th><th>Professional Tax</th><th>Total Deductions</th>
-                    <th>Net Salary</th><th>Effective From</th><th>Effective To</th><th>Status</th>
+                    <th>Total Deductions</th><th>Net Salary</th><th>Effective From</th>
+                    <th>Effective To</th><th>Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -59,13 +70,10 @@ const SalaryComponentsHistoryModal = ({
                           <td>{formatCurrency(component.hra)}</td>
                           <td>{formatCurrency(component.other_allowances)}</td>
                           <td>{formatCurrency(component.gross_salary)}</td>
-                          <td>{formatCurrency(component.esi)}</td>
-                          <td>{formatCurrency(component.provident_fund)}</td>
-                          <td>{formatCurrency(component.professional_tax)}</td>
                           <td>{formatCurrency(component.total_deductions)}</td>
                           <td>{formatCurrency(component.net_salary)}</td>
                           <td>{formatDate(component.effective_from)}</td>
-                          <td>{formatDate(component.effective_to)}</td>
+                          <td>{formatDate(component.effective_to, "effective_to")}</td>
                           <td>{isActive ? <span className="badge bg-success">Active</span> : "—"}</td>
                         </tr>
                       );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
 import { saveAs } from "file-saver";
 import "bootstrap/dist/css/bootstrap.min.css";
@@ -15,6 +15,7 @@ import {
   getSalaryHistory,
   downloadIncrementTemplate,
 } from "../../services/hr/salaryService";
+import { AppContext } from "../../context/AppContext";
 
 const getErrorMessage = (error, fallback) => {
   const data = error?.response?.data;
@@ -26,6 +27,7 @@ const getErrorMessage = (error, fallback) => {
 };
 
 const Salary = () => {
+  const { can } = useContext(AppContext);
   const [salaries, setSalaries] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -106,7 +108,12 @@ const Salary = () => {
       }
     } catch (error) {
       console.error("Failed to save salary record:", error);
-      toast.error(getErrorMessage(error, "Failed to save salary record"));
+      const message = getErrorMessage(error, "Failed to save salary record");
+      if (error?.response?.status === 409) {
+        toast.error(message);
+        return;
+      }
+      toast.error(message);
     }
   };
 
@@ -170,7 +177,7 @@ const Salary = () => {
       <div className="row justify-content-center">
         <div className="col-md-12">
           <div className="d-flex justify-content-end gap-2 mt-4 flex-wrap">
-            <button className="btn btn-outline-success" onClick={() => setImportOpen(true)}>
+            {can("salary.prepare") && <><button className="btn btn-outline-success" onClick={() => setImportOpen(true)}>
               Import Increments
             </button>
             <button
@@ -179,7 +186,7 @@ const Salary = () => {
               disabled={isDownloadingTemplate}
             >
               {isDownloadingTemplate ? "Downloading..." : "Download Template"}
-            </button>
+            </button></>}
           </div>
 
           <SalaryTable
@@ -195,6 +202,7 @@ const Salary = () => {
             onHistory={handleHistory}
             onCreateRevision={handleCreateRevision}
             revisionLoading={revisionLoading}
+            canCreateRevision={can("salary.prepare")}
           />
 
           {formOpen && (

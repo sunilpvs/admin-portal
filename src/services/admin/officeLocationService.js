@@ -20,6 +20,6 @@ export const editOfficeLocation = (id, payload) => {
 
 export const getOfficeLocationCombo = () => {
   return axiosInstance.get(
-    `api/admin/office-locations?type=combo`
+    `api/admin/office-locations?type=combo&fields=id,name`
   );
 }

@@ -2,6 +2,7 @@ import PropTypes from "prop-types";
 import { Box } from "@mui/material";
 import { useMemo } from "react";
 import Header from "../../components/Header";
+import { formatDisplayDate } from "../../utils/dateFormat";
 
 const formatCurrency = (value) => {
   if (value === null || value === undefined || value === "") return "—";
@@ -9,13 +10,6 @@ const formatCurrency = (value) => {
   return Number.isFinite(number)
     ? `₹${number.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     : value;
-};
-
-const formatDate = (value) => {
-  if (!value) return "—";
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (!match) return value;
-  return `${match[3]}-${match[2]}-${match[1]}`;
 };
 
 const SalaryComponentsTable = ({
@@ -29,6 +23,7 @@ const SalaryComponentsTable = ({
   onLimitChange,
   onSearch,
   onHistory,
+  onAuditHistory,
 }) => {
   const filteredComponents = useMemo(() => {
     const search = searchTerm.toLowerCase().trim();
@@ -116,11 +111,16 @@ const SalaryComponentsTable = ({
                   <td>{formatCurrency(component.gross_salary)}</td>
                   <td>{formatCurrency(component.total_deductions)}</td>
                   <td>{formatCurrency(component.net_salary)}</td>
-                  <td>{formatDate(component.effective_from)}</td>
+                  <td>{formatDisplayDate(component.effective_from)}</td>
                   <td>
-                    <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => onHistory(component)}>
-                      History
-                    </button>
+                    <div className="d-flex gap-1 justify-content-center flex-wrap">
+                      <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => onHistory(component)}>
+                        History
+                      </button>
+                      <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => onAuditHistory(component)}>
+                        Audit History
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -156,6 +156,7 @@ SalaryComponentsTable.propTypes = {
   onLimitChange: PropTypes.func.isRequired,
   onSearch: PropTypes.func.isRequired,
   onHistory: PropTypes.func.isRequired,
+  onAuditHistory: PropTypes.func.isRequired,
 };
 
 export default SalaryComponentsTable;

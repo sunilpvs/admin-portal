@@ -12,6 +12,7 @@ function LeaveCalendarTable({
   onLimitChange,
   onSearch,
   searchTerm,
+  canManage,
 }) {
   const [sortConfig, setSortConfig] = useState({
     key: "holiday_name",
@@ -153,19 +154,18 @@ function LeaveCalendarTable({
                   <td>{holiday.description}</td>
 
                   <td>
-                    <button
+                    {canManage && <button
                       className="btn btn-sm btn-primary me-2"
                       onClick={() => editHoliday(holiday)}
                     >
                       Edit
-                    </button>
-
-                    <button
+                    </button>}
+                    {canManage && <button
                       className="btn btn-sm btn-danger"
                       onClick={() => deleteHoliday(holiday.holiday_id)}
                     >
                       Delete
-                    </button>
+                    </button>}
                   </td>
                 </tr>
               ))

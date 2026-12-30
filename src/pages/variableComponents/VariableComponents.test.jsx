@@ -96,6 +96,68 @@ test("adds multiple arrear source months and explains existing entries", async (
   await waitFor(() => expect(api.listItems.mock.calls.length).toBeGreaterThan(previousLoads));
 });
 
+test("disables editing, removal, locking and unlocking for a locked payroll payslip", async () => {
+  api.listItems.mockResolvedValue({ total: 2, data: [
+    { ...row, id: 101, status: "OPEN", payslip_locked: true },
+    { ...row, id: 102, status: "LOCKED", payslip_locked: true },
+  ] });
+  render(<VariableComponents />);
+  await screen.findByRole("option", { name: "Arrears (ARREARS)" });
+  fireEvent.change(screen.getByLabelText("Component"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Payroll month"), { target: { value: "2026-07" } });
+  expect(await screen.findByLabelText("Amount for entry 101")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Select entry 101"));
+  expect(screen.getByRole("button", { name: "Lock selected" })).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Select entry 101"));
+  fireEvent.click(screen.getByLabelText("Select entry 102"));
+  expect(screen.getByRole("button", { name: "Unlock selected" })).toBeDisabled();
+  expect(screen.getAllByText("Unlock the employee payslip for this payroll month before changing variable components.")).toHaveLength(2);
+  const previousLoads = api.listItems.mock.calls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh entries" }));
+  await waitFor(() => expect(api.listItems.mock.calls.length).toBeGreaterThan(previousLoads));
+});
+
+test("allows changes when payslip_locked is false or absent", async () => {
+  api.listItems.mockResolvedValue({ total: 2, data: [
+    { ...row, id: 101, payslip_locked: false },
+    { ...row, id: 102 },
+  ] });
+  render(<VariableComponents />);
+  await screen.findByRole("option", { name: "Arrears (ARREARS)" });
+  fireEvent.change(screen.getByLabelText("Component"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Payroll month"), { target: { value: "2026-07" } });
+  expect(await screen.findByLabelText("Amount for entry 101")).toBeEnabled();
+  expect(screen.getByLabelText("Amount for entry 102")).toBeEnabled();
+  expect(screen.getAllByRole("button", { name: "Remove" }).every((button) => !button.disabled)).toBe(true);
+});
+
+test("shows a newly returned payslip conflict and refreshes stale entry state", async () => {
+  api.saveItem.mockRejectedValue({ response: { status: 409, data: { error: "Unlock the employee payslip for 2026-07-01 before changing variable components." } } });
+  await chooseComponent();
+  const previousLoads = api.listItems.mock.calls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Unlock the employee payslip for 2026-07-01 before changing variable components."));
+  await waitFor(() => expect(api.listItems.mock.calls.length).toBeGreaterThan(previousLoads));
+  expect(api.saveItem).toHaveBeenCalledWith({ item_id: 101, version: "2", amount: "0.00" });
+});
+
+test("shows skipped add results and the backend error after a partial success", async () => {
+  api.addItems.mockResolvedValue({ message: "Entries processed.", data: [
+    { employee_id: 5, source_period: "2026-06-01", result: "SKIPPED", error: "Unlock the employee payslip for 2026-07-01 before changing variable components." },
+    { item_id: 12, result: "CREATE" },
+  ] });
+  await chooseComponent();
+  fireEvent.click(screen.getByRole("button", { name: "Add employees" }));
+  const dialog = screen.getByRole("dialog", { name: "Add employees" });
+  fireEvent.change(within(dialog).getByLabelText("Search active employees"), { target: { value: "EMP" } });
+  fireEvent.click(await within(dialog).findByRole("button", { name: /Employee One \(EMP1\)/ }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add entries" }));
+  expect(await within(dialog).findByText(/Skipped — Unlock the employee payslip for 2026-07-01/)).toBeInTheDocument();
+  expect(within(dialog).getByText("Entry 12: Created")).toBeInTheDocument();
+});
+
 test.each(["ARR", "ARREARS"])("rejects future source months for %s", async (code) => {
   api.listComponents.mockResolvedValue({ data: [{ id: 1, code, name: "Arrears", kind: "EARNING", active: 1 }] });
   await chooseComponent(code);
@@ -234,6 +296,19 @@ test("shows all workbook errors and stale template guidance", async () => {
   expect(alert).toHaveTextContent("Download and fill a fresh template");
 });
 
+test("shows successful import totals and protected rows skipped by the backend", async () => {
+  api.importWorkbook.mockResolvedValue({ message: "Workbook imported.", data: { batch_id: 20, row_count: 2, imported_count: 1, skipped_count: 1, skipped: [{ item_id: 11, employee_id: 5, error: "Unlock the employee payslip for 2026-07-01 before changing variable components." }] } });
+  await chooseComponent();
+  fireEvent.click(screen.getByRole("button", { name: "Import Excel" }));
+  const dialog = screen.getByRole("dialog", { name: "Import workbook" });
+  fireEvent.change(within(dialog).getByLabelText(/Excel workbook/), { target: { files: [new File(["x"], "test.xlsx")] } });
+  const previousLoads = api.listItems.mock.calls.length;
+  fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
+  expect(await within(dialog).findByText("Rows: 2 · Imported: 1 · Skipped: 1")).toBeInTheDocument();
+  expect(within(dialog).getByText(/Entry 11: Unlock the employee payslip for 2026-07-01/)).toBeInTheDocument();
+  await waitFor(() => expect(api.listItems.mock.calls.length).toBeGreaterThan(previousLoads));
+});
+
 test("filters individual history and exports the same unpaginated filters", async () => {
   api.downloadWorkbook.mockResolvedValue({ blob: new Blob(["data"]), filename: "report.xlsx" });
   window.URL.createObjectURL = jest.fn(() => "blob:test");
@@ -272,8 +347,8 @@ test("supports selecting and clearing multiple entities", async () => {
 
 test("shows human-readable audit changes for JSON strings and objects", async () => {
   api.getItemHistory.mockResolvedValue({ data: [
-    { id: 1, action: "UNLOCK", before_values: '{"status":"LOCKED","version":4,"amount":"1200.00"}', after_values: { status: "OPEN", version: 5, amount: "1200.00" }, reason: "Correction", acted_by: 7, acted_at: "2026-07-15 10:00:00" },
-    { id: 2, action: "CREATE", before_values: null, after_values: '{"source_period":"2026-05-01","amount":null,"status":"OPEN"}', acted_by: 7, acted_at: "2026-07-01" },
+    { id: 1, action: "UNLOCK", before_values: '{"status":"LOCKED","version":4,"amount":"1200.00"}', after_values: { status: "OPEN", version: 5, amount: "1200.00" }, reason: "Correction", acted_by_id: 7, acted_by: "HR Manager", acted_at: "2026-07-15 10:00:00" },
+    { id: 2, action: "CREATE", before_values: null, after_values: '{"source_period":"2026-05-01","amount":null,"status":"OPEN","source":"MANUAL"}', acted_by_id: 7, acted_by: "HR Manager", acted_at: "2026-07-01" },
     { id: 3, action: "EDIT", before_values: "{invalid", after_values: null },
   ] });
   await chooseComponent();
@@ -281,11 +356,17 @@ test("shows human-readable audit changes for JSON strings and objects", async ()
   const dialog = screen.getByRole("dialog", { name: "Entry audit history" });
   expect(await within(dialog).findByText(/Correction/)).toBeInTheDocument();
   expect(within(dialog).getByText("Entry unlocked")).toBeInTheDocument();
-  expect(within(dialog).getByText("15 July 2026, 10:00:00")).toBeInTheDocument();
-  expect(within(dialog).getByText("Locked")).toBeInTheDocument();
-  expect(within(dialog).getAllByText("Open").length).toBeGreaterThan(0);
-  expect(within(dialog).getByText("May, 2026")).toBeInTheDocument();
+  expect(within(dialog).getByText("15-07-2026 10:00 AM")).toBeInTheDocument();
+  expect(within(dialog).getAllByText("HR Manager").length).toBeGreaterThan(0);
+  expect(within(dialog).getByText("Status: Locked → Open")).toBeInTheDocument();
+  expect(within(dialog).getByText("Source month: May, 2026")).toBeInTheDocument();
+  expect(within(dialog).getByText("Entry method: Manual")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Amount: — → 1200.00")).not.toBeInTheDocument();
+  expect(within(dialog).queryByText(/: — →/)).not.toBeInTheDocument();
+  expect(within(dialog).queryByText(/Amount: — →/)).not.toBeInTheDocument();
+  expect(within(dialog).getByText("Correction")).toBeInTheDocument();
   expect(within(dialog).getByText("Change details are unavailable.")).toBeInTheDocument();
+  expect(within(dialog).queryByText(/By user #/)).not.toBeInTheDocument();
   expect(within(dialog).queryByText(/"version"/)).not.toBeInTheDocument();
   expect(api.getItemHistory).toHaveBeenCalledWith(101);
 });

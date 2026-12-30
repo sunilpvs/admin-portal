@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import {
@@ -9,12 +9,15 @@ import {
 import "bootstrap/dist/css/bootstrap.min.css";
 import { toast } from "react-hot-toast";
 import Header from "../../components/Header";
+import { formatDisplayDate } from "../../utils/dateFormat";
+import { AppContext } from "../../context/AppContext";
 import { getOfficeLocationCombo } from "../../services/admin/officeLocationService";
 import { getEntityCombo } from "../../services/admin/entityService";
 import {
   deleteWeekOffRule,
   downloadAttendanceReport,
-  getAttendanceApprovalDetail,
+  approveAllAttendanceMonths,
+  approveSelectedAttendanceMonths,
   getAttendanceApprovals,
   getAttendanceGrid,
   getAttendanceSettings,
@@ -22,6 +25,8 @@ import {
   getWeekOffRules,
   processAttendanceApproval,
   reopenAttendanceMonth,
+  reopenAllAttendanceMonths,
+  reopenSelectedAttendanceMonths,
   saveWeekOffRule,
   setAttendanceDay,
   setAttendanceRange,
@@ -29,14 +34,20 @@ import {
 } from "../../services/hr/attendanceService";
 import {
   formatApprovalAvailability,
+  getAttendancePayslipBlockMessage,
+  getAttendanceErrorMessage,
   getApprovalStatusCode,
   getApprovalStatusLabel,
+  getRangeSkippedDates,
   getWeekOffDay,
   getWeekOffOccurrences,
   getWeekdayLabel,
+  isAttendanceActionLocked,
+  isPayslipLocked,
   isValidApprovalDay,
   isValidApprovalTime,
   normalizeWeekOffRules,
+  summarizeAttendanceAction,
 } from "./attendanceUtils";
 
 const STATUS_MAP = {
@@ -57,15 +68,7 @@ const getApprovalStatusBadgeClass = (code) => {
   return "bg-secondary";
 };
 
-const MONTH_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-const getErrorMessage = (error, fallback) =>
-  error?.response?.data?.error ||
-  error?.response?.data?.message ||
-  fallback;
+const getErrorMessage = getAttendanceErrorMessage;
 
 const now = new Date();
 const formatMonthInput = (date) => {
@@ -90,9 +93,7 @@ const toAttendanceDate = (value) => {
 const formatAttendanceDisplayDate = (value) => {
   const date = toAttendanceDate(value);
   if (!date) return "—";
-  const [year, month, day] = date.split("-");
-  const monthName = MONTH_SHORT[Number(month) - 1];
-  return monthName ? `${day}-${monthName}-${year}` : date;
+  return formatDisplayDate(date);
 };
 
 const getStatusLabel = (code, leaveCode) => {
@@ -132,7 +133,24 @@ const StatusBadge = ({ code, leaveCode }) => {
   );
 };
 
+const PayrollStatusCell = ({ record, year, month }) => {
+  const locked = isAttendanceActionLocked(record);
+  const message = getAttendancePayslipBlockMessage(
+    record?.managerApproval || record,
+    `${year}-${String(month).padStart(2, "0")}-01`
+  );
+  return (
+    <>
+      <span className={`badge ${locked ? "bg-warning text-dark" : "bg-success"}`}>
+        {locked ? "Locked" : "Unlocked"}
+      </span>
+      {message && <div className="small text-warning-emphasis mt-1">{message}</div>}
+    </>
+  );
+};
+
 const Attendance = () => {
+  const { can, canAny } = useContext(AppContext);
   const [tab, setTab] = useState(0);
   const [monthValue, setMonthValue] = useState(formatMonthInput(now));
   const [officeLocations, setOfficeLocations] = useState([]);
@@ -159,11 +177,20 @@ const Attendance = () => {
   }, []);
 
   const tabItems = [
-    { label: "HR Attendance Management" },
-    { label: "Save Attendance" },
-    { label: "Settings" },
-    { label: "Approvals" },
-  ];
+    canAny(["attendance.read.all", "attendance.approve.assigned"]) && {
+      key: "manage",
+      label: can("attendance.read.all") ? "HR Attendance Management" : "Assigned Attendance"
+    },
+    can("attendance.prepare") && { key: "prepare", label: "Save Attendance" },
+    can("attendance.approve.assigned") && { key: "reports", label: "Reports" },
+    can("attendance.settings.manage") && { key: "settings", label: "Settings" },
+    canAny(["attendance.approve.all", "attendance.approve.assigned"]) && { key: "approvals", label: "Approvals" },
+  ].filter(Boolean);
+  const activeTab = tabItems[tab]?.key;
+
+  useEffect(() => {
+    if (tab >= tabItems.length) setTab(0);
+  }, [tab, tabItems.length]);
 
   return (
     <Box m="20px">
@@ -197,7 +224,7 @@ const Attendance = () => {
           ))}
         </Tabs>
 
-        {tab === 0 && (
+        {activeTab === "manage" && (
           <HRManagement
             monthValue={monthValue}
             setMonthValue={setMonthValue}
@@ -216,7 +243,7 @@ const Attendance = () => {
           />
         )}
 
-        {tab === 1 && (
+        {(activeTab === "prepare" || activeTab === "reports") && (
           <AttendanceReports
             monthValue={monthValue}
             setMonthValue={setMonthValue}
@@ -227,9 +254,9 @@ const Attendance = () => {
           />
         )}
 
-        {tab === 2 && <AttendanceSettings />}
+        {activeTab === "settings" && <AttendanceSettings />}
 
-        {tab === 3 && <ManagerApprovals />}
+        {activeTab === "approvals" && <ManagerApprovals />}
       </div>
     </Box>
   );
@@ -281,7 +308,15 @@ const HRManagement = ({
         ...(attendanceMode ? { attendance_mode: attendanceMode } : {}),
         ...(entityId ? { entity_id: entityId } : {}),
       });
-      setRows(Array.isArray(response?.data) ? response.data : []);
+      const nextRows = Array.isArray(response?.data) ? response.data : [];
+      setRows(nextRows);
+      setSelected((current) =>
+        current
+          ? nextRows.find(
+              (row) => Number(row.employee_id) === Number(current.employee_id)
+            ) || current
+          : current
+      );
     } catch (error) {
       console.error("Failed to load attendance grid:", error);
       toast.error(getErrorMessage(error, "Failed to load attendance grid."));
@@ -293,6 +328,16 @@ const HRManagement = ({
 
   useEffect(() => {
     fetchGrid();
+  }, [fetchGrid]);
+
+  useEffect(() => {
+    const refresh = () => fetchGrid();
+    window.addEventListener("attendance-payslip-lock-changed", refresh);
+    window.addEventListener("payslips-unlocked", refresh);
+    return () => {
+      window.removeEventListener("attendance-payslip-lock-changed", refresh);
+      window.removeEventListener("payslips-unlocked", refresh);
+    };
   }, [fetchGrid]);
 
   const filteredRows = useMemo(() => {
@@ -411,6 +456,7 @@ const HRManagement = ({
                 <th scope="col" style={{ minWidth: "90px" }}>Employee Code</th>
                 <th scope="col" style={{ minWidth: "90px" }}>Entity</th>
                 <th scope="col" style={{ minWidth: "80px" }}>Attendance Mode</th>
+                <th scope="col" style={{ minWidth: "150px" }}>Payroll</th>
                 {dayHeaders.map((day) => {
                   const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
                   return (
@@ -429,7 +475,7 @@ const HRManagement = ({
             <tbody>
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={5 + dayHeaders.length} className="text-body-secondary py-4">
+                  <td colSpan={6 + dayHeaders.length} className="text-body-secondary py-4">
                     No attendance records found for this month.
                   </td>
                 </tr>
@@ -454,6 +500,9 @@ const HRManagement = ({
                       <span className="badge bg-light text-dark border">
                         {String(row.attendance_mode || "—").toUpperCase()}
                       </span>
+                    </td>
+                    <td className="text-start">
+                      <PayrollStatusCell record={row} year={year} month={month} />
                     </td>
                     {dayHeaders.map((day) => {
                       const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -482,6 +531,7 @@ const HRManagement = ({
           month={month}
           close={() => setDetailOpen(false)}
           onChanged={fetchGrid}
+          readOnly={isPayslipLocked(selected)}
         />
       )}
     </>
@@ -495,12 +545,23 @@ const EmployeeMonthDialog = ({
   close,
   onChanged = async () => {},
   readOnly = false,
+  managerApproval = null,
+  onManagerApprovalAction,
 }) => {
+  const { can } = useContext(AppContext);
+  const permissionReadOnly = readOnly || !(
+    can("attendance.prepare")
+    || can("attendance.edit.assigned")
+  );
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [detailError, setDetailError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [approvalSaving, setApprovalSaving] = useState(false);
+  const [approvalComments, setApprovalComments] = useState("");
   const [rangeOpen, setRangeOpen] = useState(false);
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenComments, setReopenComments] = useState("");
   const [wholeMonth, setWholeMonth] = useState(false);
   const [rangeResult, setRangeResult] = useState(null);
   const [range, setRange] = useState({
@@ -536,7 +597,11 @@ const EmployeeMonthDialog = ({
   }, [loadDetail]);
 
   const setDayStatus = async (date, status, remarks = "") => {
-    if (readOnly) return;
+    if (permissionReadOnly) return;
+    if (isPayslipLocked(detail) || isPayslipLocked(employee)) {
+      toast.error("Unlock the employee payslip before changing attendance.");
+      return;
+    }
     const attendanceDate = toAttendanceDate(date);
     if (!attendanceDate) {
       toast.error("Unable to determine the attendance date. Please refresh the employee details.");
@@ -551,7 +616,7 @@ const EmployeeMonthDialog = ({
         status,
         remarks,
       });
-      toast.success(`Attendance updated for ${attendanceDate}.`);
+      toast.success(`Attendance updated for ${formatDisplayDate(attendanceDate)}.`);
       await Promise.all([loadDetail(), onChanged()]);
     } catch (error) {
       toast.error(getErrorMessage(error, "Failed to update attendance."));
@@ -561,7 +626,11 @@ const EmployeeMonthDialog = ({
   };
 
   const submitRange = async () => {
-    if (readOnly) return;
+    if (permissionReadOnly) return;
+    if (isPayslipLocked(detail) || isPayslipLocked(employee)) {
+      toast.error("Unlock the employee payslip before changing attendance.");
+      return;
+    }
     if (!range.fromDate || !range.toDate) {
       toast.error("From date and to date are required.");
       return;
@@ -592,7 +661,12 @@ const EmployeeMonthDialog = ({
         remarks: range.remarks,
       });
       setRangeResult(response);
-      toast.success(response?.message || "Attendance range processed.");
+      const skippedDates = getRangeSkippedDates(response);
+      toast.success(
+        skippedDates.length
+          ? `${(response?.applied_dates || []).length} attendance date(s) applied; ${skippedDates.length} skipped.`
+          : response?.message || "Attendance range processed."
+      );
       await Promise.all([loadDetail(), onChanged()]);
     } catch (error) {
       toast.error(getErrorMessage(error, "Failed to update attendance range."));
@@ -602,18 +676,22 @@ const EmployeeMonthDialog = ({
   };
 
   const reopenMonth = async () => {
-    if (readOnly) return;
-    const comments = window.prompt("Optional comments for reopening this month:");
-    if (comments === null) return;
+    if (!can("attendance.approve.all")) return;
+    if (isPayslipLocked(detail) || isPayslipLocked(employee)) {
+      toast.error("Unlock the employee payslip before changing attendance.");
+      return;
+    }
     setSaving(true);
     try {
       await reopenAttendanceMonth({
         employee_id: employee.employee_id,
         year,
         month,
-        comments,
+        comments: reopenComments,
       });
       toast.success("Approved attendance month reopened.");
+      setReopenOpen(false);
+      setReopenComments("");
       await Promise.all([loadDetail(), onChanged()]);
     } catch (error) {
       toast.error(getErrorMessage(error, "Failed to reopen attendance month."));
@@ -645,6 +723,39 @@ const EmployeeMonthDialog = ({
     getApprovalStatusCode(detail) || getApprovalStatusCode(employee);
   const approvalStatusLabel =
     getApprovalStatusLabel(detail) || getApprovalStatusLabel(employee) || "Not Started";
+  const managerApprovalStatus = getApprovalStatusCode(managerApproval);
+  const managerApprovalAvailability =
+    formatApprovalAvailability(managerApproval?.approvable_at) ||
+    formatAttendanceDisplayDate(managerApproval?.approvable_from);
+  const payslipLocked = isPayslipLocked(detail) || isPayslipLocked(employee);
+  const rangeSkippedDates = getRangeSkippedDates(rangeResult);
+  const payslipBlockMessage = getAttendancePayslipBlockMessage(
+    isPayslipLocked(detail) ? detail : employee,
+    `${year}-${String(month).padStart(2, "0")}-01`
+  );
+
+  const handleManagerApprovalAction = async (action) => {
+    if (action === "reject" && !approvalComments.trim()) {
+      toast.error("Rejection comments are required.");
+      return;
+    }
+    if (!onManagerApprovalAction || approvalSaving) return;
+    if (payslipLocked || isPayslipLocked(managerApproval)) {
+      toast.error("Unlock the employee payslip before changing attendance.");
+      return;
+    }
+    setApprovalSaving(true);
+    try {
+      const succeeded = await onManagerApprovalAction(
+        managerApproval,
+        action,
+        approvalComments.trim()
+      );
+      if (succeeded) close();
+    } finally {
+      setApprovalSaving(false);
+    }
+  };
 
   return createPortal(
     <div
@@ -684,19 +795,33 @@ const EmployeeMonthDialog = ({
                 <span>Approval: <strong>{approvalStatusLabel}</strong></span>
                 {employeeDetail.office_location && <span>Office: <strong>{employeeDetail.office_location}</strong></span>}
               </div>
+              {managerApproval?.can_approve === false && (
+                <div className="alert alert-warning py-2 mt-2 mb-0">
+                  {isPayslipLocked(managerApproval) || payslipLocked
+                    ? "Attendance is locked because the employee payslip is locked."
+                    : `Approval window opens on ${managerApprovalAvailability || "the scheduled date"}.`}
+                </div>
+              )}
+              {payslipLocked && !managerApproval && (
+                <div className="alert alert-warning py-2 mt-2 mb-0">
+                  {payslipBlockMessage}
+                </div>
+              )}
             </div>
             <div className="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
-              {!readOnly && approvalStatusCode === "A" && (
+              {can("attendance.approve.all") && approvalStatusCode === "A" && (
                 <button
                   type="button"
                   className="btn btn-outline-danger btn-sm"
-                  onClick={reopenMonth}
-                  disabled={saving}
+                  onClick={() => setReopenOpen(true)}
+                  disabled={saving || payslipLocked}
                 >
                   Reopen month
                 </button>
               )}
-              {readOnly && <span className="badge bg-secondary">Read only</span>}
+              {permissionReadOnly && !managerApproval && (
+                <span className="badge bg-secondary">Read only</span>
+              )}
               <button
                 type="button"
                 className="btn-close"
@@ -713,12 +838,12 @@ const EmployeeMonthDialog = ({
                 <h6 className="mb-1 fw-semibold">Monthly attendance</h6>
                 <div className="small text-muted">{monthValueName(month)} {year}</div>
               </div>
-              {!readOnly && (
+              {!permissionReadOnly && (
                 <button
                   type="button"
                   className="btn btn-outline-primary btn-sm"
                   onClick={() => setRangeOpen(true)}
-                  disabled={saving || loading}
+                  disabled={saving || loading || payslipLocked}
                 >
                   Set date range
                 </button>
@@ -755,6 +880,23 @@ const EmployeeMonthDialog = ({
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {managerApproval && managerApprovalStatus === "P" && (
+                  <div className="mb-3">
+                    <label className="form-label" htmlFor="manager-approval-comments">
+                      Approval / rejection comments
+                    </label>
+                    <textarea
+                      id="manager-approval-comments"
+                      className="form-control"
+                      rows={3}
+                      value={approvalComments}
+                      onChange={(event) => setApprovalComments(event.target.value)}
+                      disabled={approvalSaving}
+                    />
+                    <div className="form-text">Comments are required when rejecting.</div>
                   </div>
                 )}
 
@@ -805,7 +947,11 @@ const EmployeeMonthDialog = ({
                           const canMark =
                             dayData.hr_can_mark === true ||
                             dayData.hr_can_mark === 1 ||
-                            dayData.hr_can_mark === "1";
+                            dayData.hr_can_mark === "1" ||
+                            dayData.can_mark === true ||
+                            dayData.can_mark === 1 ||
+                            dayData.can_mark === "1";
+                          const canEditDay = canMark && !payslipLocked && !permissionReadOnly;
                           const blockReason = dayData.block_reason || dayData.lock_reason;
                           const source = dayData.source
                             ? String(dayData.source).replaceAll("_", " ").toLowerCase()
@@ -824,7 +970,7 @@ const EmployeeMonthDialog = ({
                               </td>
                               {!readOnly && (
                                 <td className="text-start">
-                                  {canMark ? (
+                                  {canEditDay ? (
                                     <span
                                       className="badge bg-success-subtle text-success border border-success-subtle px-2 py-1"
                                       style={{ fontSize: "0.8rem" }}
@@ -834,14 +980,16 @@ const EmployeeMonthDialog = ({
                                     </span>
                                   ) : (
                                     <span className="small text-muted">
-                                      {blockReason || (dayData.locked ? "Locked" : "Not editable")}
+                                      {payslipLocked
+                                        ? "Payslip locked"
+                                        : blockReason || (dayData.locked ? "Locked" : "Not editable")}
                                     </span>
                                   )}
                                 </td>
                               )}
                               {!readOnly && (
                                 <td>
-                                  {canMark ? (
+                                  {canEditDay ? (
                                     <div className="d-flex justify-content-center gap-1">
                                       {["P", "HD", "A"].map((status) => (
                                         <button
@@ -872,12 +1020,125 @@ const EmployeeMonthDialog = ({
           </div>
 
           <div className="modal-footer bg-light">
-            <button type="button" className="btn btn-secondary" onClick={close} disabled={saving}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={close}
+              disabled={saving || approvalSaving}
+            >
               Close
             </button>
+            {managerApproval && managerApprovalStatus === "P" && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => handleManagerApprovalAction("reject")}
+                  disabled={
+                    saving ||
+                    loading ||
+                    approvalSaving ||
+                    managerApproval?.can_approve === false ||
+                    payslipLocked ||
+                    isPayslipLocked(managerApproval)
+                  }
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  onClick={() => handleManagerApprovalAction("approve")}
+                  disabled={
+                    saving ||
+                    loading ||
+                    approvalSaving ||
+                    managerApproval?.can_approve === false ||
+                    payslipLocked ||
+                    isPayslipLocked(managerApproval)
+                  }
+                >
+                  {approvalSaving ? "Processing..." : "Approve"}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
+
+      {reopenOpen && (
+        <div
+          className="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="attendance-reopen-modal-title"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !saving) setReopenOpen(false);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10002,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+            background: "rgba(0, 0, 0, 0.5)",
+          }}
+        >
+          <div className="modal-dialog modal-dialog-centered w-100 m-0" style={{ maxWidth: "560px" }}>
+            <div className="modal-content shadow border-0">
+              <div className="modal-header bg-light">
+                <h5 className="modal-title" id="attendance-reopen-modal-title">
+                  Reopen attendance month
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  aria-label="Close"
+                  disabled={saving}
+                  onClick={() => setReopenOpen(false)}
+                />
+              </div>
+              <div className="modal-body">
+                <p className="mb-3">
+                  Reopen {monthValueName(month)} {year} for{" "}
+                  <strong>{employeeDetail.name || employee.name}</strong>?
+                </p>
+                <label className="form-label" htmlFor="attendance-reopen-comments">
+                  Comments (optional)
+                </label>
+                <textarea
+                  id="attendance-reopen-comments"
+                  className="form-control"
+                  rows={3}
+                  value={reopenComments}
+                  onChange={(event) => setReopenComments(event.target.value)}
+                  disabled={saving}
+                />
+              </div>
+              <div className="modal-footer bg-light">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setReopenOpen(false)}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-warning"
+                  onClick={reopenMonth}
+                  disabled={saving || payslipLocked}
+                >
+                  {saving ? "Reopening..." : "Reopen month"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {rangeOpen && (
         <div
@@ -1021,17 +1282,16 @@ const EmployeeMonthDialog = ({
                     <div className="alert alert-success py-2">
                       Applied: {(rangeResult.applied_dates || []).length}
                     </div>
-                    {Array.isArray(rangeResult.skipped_dates) &&
-                      rangeResult.skipped_dates.length > 0 && (
+                    {rangeSkippedDates.length > 0 && (
                         <div className="table-responsive">
                           <table className="table table-sm table-bordered mb-0">
                             <thead className="table-light">
                               <tr><th>Date</th><th>Reason</th></tr>
                             </thead>
                             <tbody>
-                              {rangeResult.skipped_dates.map((item, index) => (
+                              {rangeSkippedDates.map((item, index) => (
                                 <tr key={`${item.date || item}-${index}`}>
-                                  <td>{item.date || "—"}</td>
+                                  <td>{formatDisplayDate(item.date)}</td>
                                   <td>{item.reason || item}</td>
                                 </tr>
                               ))}
@@ -1055,7 +1315,7 @@ const EmployeeMonthDialog = ({
                   type="button"
                   className="btn btn-primary"
                   onClick={submitRange}
-                  disabled={saving || Boolean(rangeError)}
+                  disabled={saving || Boolean(rangeError) || payslipLocked}
                 >
                   {saving ? "Saving..." : "Apply range"}
                 </button>
@@ -1606,19 +1866,771 @@ const AttendanceSettings = () => {
   );
 };
 
+const HRMonthlyApprovalControls = ({
+  year,
+  month,
+  viewMode,
+  setViewMode,
+  statusFilter,
+  setStatusFilter,
+  managerRows,
+  toolbarControls,
+  managerApproveAllControl,
+  onManagerApprovalAction,
+  onManagerRefresh,
+  refreshKey,
+}) => {
+  const { can } = useContext(AppContext);
+  const canReadAllAttendance = can("attendance.read.all");
+  const [rows, setRows] = useState([]);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [gridError, setGridError] = useState("");
+  const [pendingAction, setPendingAction] = useState(null);
+  const [comments, setComments] = useState("");
+  const [lastResult, setLastResult] = useState(null);
+  const [reviewEmployee, setReviewEmployee] = useState(null);
+
+  const loadGrid = useCallback(async () => {
+    if (!canReadAllAttendance) {
+      setRows([]);
+      setSelectedIds([]);
+      setGridError("");
+      return;
+    }
+    setLoading(true);
+    setGridError("");
+    try {
+      const response = await getAttendanceGrid({ year, month });
+      const data = Array.isArray(response?.data)
+        ? response.data
+        : Array.isArray(response?.rows)
+        ? response.rows
+        : [];
+      setRows(data);
+      setSelectedIds([]);
+    } catch (error) {
+      const message = getErrorMessage(error, "Failed to load monthly attendance approvals.");
+      setGridError(message);
+      toast.error(message);
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [year, month, canReadAllAttendance]);
+
+  useEffect(() => {
+    loadGrid();
+  }, [loadGrid, refreshKey]);
+
+  useEffect(() => {
+    const refresh = () => loadGrid();
+    window.addEventListener("attendance-payslip-lock-changed", refresh);
+    window.addEventListener("payslips-unlocked", refresh);
+    return () => {
+      window.removeEventListener("attendance-payslip-lock-changed", refresh);
+      window.removeEventListener("payslips-unlocked", refresh);
+    };
+  }, [loadGrid]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [viewMode, statusFilter]);
+
+  const approvalMonthRows = [...rows, ...managerRows];
+  const fallbackApprovableAt =
+    approvalMonthRows.find((row) => row.approvable_at)?.approvable_at;
+  const fallbackApprovableFrom =
+    approvalMonthRows.find((row) => row.approvable_from)?.approvable_from;
+  const fallbackCanApprove =
+    approvalMonthRows.find((row) => typeof row.can_approve === "boolean")?.can_approve;
+
+  const displayedRows = useMemo(() => {
+    if (viewMode === "manager") {
+      return managerRows.map((row) => ({
+        ...row,
+        approval_status_code: getApprovalStatusCode(row) || null,
+        approval_status: getApprovalStatusLabel(row) || "Not Started",
+        managerApproval: row,
+      }));
+    }
+
+    const managerRowsByEmployee = new Map(
+      managerRows.map((row) => [Number(row.employee_id), row])
+    );
+    const gridEmployeeIds = new Set();
+    const combined = rows.map((row) => {
+      const employeeId = Number(row.employee_id);
+      gridEmployeeIds.add(employeeId);
+      const managerApproval = managerRowsByEmployee.get(employeeId);
+      const statusRecord = getApprovalStatusCode(row) ? row : managerApproval || row;
+      const statusCode = getApprovalStatusCode(statusRecord);
+      return {
+        ...row,
+        approval_status_id:
+          row.approval_status_id ?? managerApproval?.status_id ?? null,
+        approval_status_code: statusCode || null,
+        approval_status:
+          getApprovalStatusLabel(statusRecord) || "Not Started",
+        approvable_at:
+          row.approvable_at ||
+          managerApproval?.approvable_at ||
+          fallbackApprovableAt,
+        approvable_from:
+          row.approvable_from ||
+          managerApproval?.approvable_from ||
+          fallbackApprovableFrom,
+        can_approve:
+          row.can_approve ??
+          managerApproval?.can_approve ??
+          fallbackCanApprove,
+        payslip_locked:
+          row.payslip_locked ?? managerApproval?.payslip_locked ?? false,
+        managerApproval,
+      };
+    });
+
+    managerRows.forEach((managerApproval) => {
+      const employeeId = Number(managerApproval.employee_id);
+      if (gridEmployeeIds.has(employeeId)) return;
+      combined.push({
+        ...managerApproval,
+        approval_status_id: managerApproval.status_id ?? null,
+        approval_status_code: getApprovalStatusCode(managerApproval) || null,
+        approval_status:
+          getApprovalStatusLabel(managerApproval) || "Not Started",
+        managerApproval,
+      });
+    });
+    return combined;
+  }, [
+    rows,
+    managerRows,
+    viewMode,
+    fallbackApprovableAt,
+    fallbackApprovableFrom,
+    fallbackCanApprove,
+  ]);
+
+  const approvalRows = displayedRows.filter((row) =>
+    ["P", "A"].includes(getApprovalStatusCode(row))
+  );
+  const tableRows = viewMode === "hr"
+    ? displayedRows.filter((row) => {
+        const statusCode = getApprovalStatusCode(row);
+        if (statusFilter === "ALL") return true;
+        if (statusFilter === "N") return !statusCode;
+        return statusCode === statusFilter;
+      })
+    : displayedRows;
+  const pendingRows = approvalRows.filter((row) => getApprovalStatusCode(row) === "P");
+  const approvedRows = approvalRows.filter((row) => getApprovalStatusCode(row) === "A");
+  const selectedRows = tableRows.filter((row) =>
+    selectedIds.includes(Number(row.employee_id))
+  );
+  const selectedPendingRows = selectedRows.filter((row) => getApprovalStatusCode(row) === "P");
+  const selectedApprovedRows = selectedRows.filter((row) => getApprovalStatusCode(row) === "A");
+  const canApproveSelected =
+    selectedRows.length > 0 &&
+    selectedPendingRows.length === selectedRows.length &&
+    selectedPendingRows.every(
+      (row) => row.can_approve !== false && !isAttendanceActionLocked(row)
+    );
+  const canReopenSelected =
+    selectedRows.length > 0 &&
+    selectedApprovedRows.length === selectedRows.length &&
+    selectedApprovedRows.every((row) => !isAttendanceActionLocked(row));
+  const canApproveAll =
+    pendingRows.some(
+      (row) => row.can_approve !== false && !isAttendanceActionLocked(row)
+    );
+  const canReopenAll = approvedRows.some(
+    (row) => !isAttendanceActionLocked(row)
+  );
+
+  const openAction = (action, scope, employee = null) => {
+    setComments("");
+    setPendingAction({ action, scope, employee });
+  };
+
+  const closeAction = () => {
+    if (!processing) setPendingAction(null);
+  };
+
+  const submitAction = async () => {
+    if (!pendingAction || processing) return;
+    if (!Number.isInteger(year) || year < 1 || !Number.isInteger(month) || month < 1 || month > 12) {
+      toast.error("Choose a valid attendance year and month.");
+      return;
+    }
+
+    const employeeIds = pendingAction.scope === "selected"
+      ? selectedRows.map((row) => Number(row.employee_id))
+      : pendingAction.scope === "employee"
+      ? [Number(pendingAction.employee?.employee_id)]
+      : [];
+    if (
+      pendingAction.scope !== "all" &&
+      (!employeeIds.length ||
+        employeeIds.length > 500 ||
+        employeeIds.some((id) => !Number.isInteger(id) || id <= 0))
+    ) {
+      toast.error("Select between 1 and 500 employees with valid employee IDs.");
+      return;
+    }
+    if (
+      pendingAction.scope !== "all" &&
+      pendingAction.scope === "employee" &&
+      isAttendanceActionLocked(pendingAction.employee)
+    ) {
+      toast.error("Unlock the employee payslip before changing attendance.");
+      return;
+    }
+
+    const payload = {
+      year,
+      month,
+      comments,
+      ...(pendingAction.scope === "all" ? {} : { employee_ids: employeeIds }),
+    };
+    const endpoints = {
+      approve: pendingAction.scope === "all"
+        ? approveAllAttendanceMonths
+        : approveSelectedAttendanceMonths,
+      reopen: pendingAction.scope === "all"
+        ? reopenAllAttendanceMonths
+        : pendingAction.scope === "employee"
+        ? reopenAttendanceMonth
+        : reopenSelectedAttendanceMonths,
+    };
+    const requestPayload = pendingAction.scope === "employee"
+      ? pendingAction.action === "approve"
+        ? { employee_ids: employeeIds, year, month, comments }
+        : { employee_id: employeeIds[0], year, month, comments }
+      : payload;
+    const endpoint = endpoints[pendingAction.action];
+
+    setProcessing(true);
+    try {
+      if (viewMode === "manager" && pendingAction.action === "approve") {
+        const managerActionRows = pendingAction.scope === "employee"
+          ? [pendingAction.employee]
+          : selectedRows;
+        const results = [];
+        for (const row of managerActionRows) {
+          try {
+            await processAttendanceApproval({
+              action: "approve",
+              id: row.id,
+              comments: comments.trim(),
+            });
+            results.push({ ...row, status: "approved" });
+          } catch (error) {
+            if (pendingAction.scope === "employee") throw error;
+            results.push({
+              ...row,
+              status: "skipped",
+              reason: getErrorMessage(error, "Approval failed."),
+            });
+          }
+        }
+        const succeeded = results.filter((item) => item.status === "approved").length;
+        const skipped = results
+          .filter((item) => item.status === "skipped")
+          .map((item) => ({
+            ...item,
+            employeeName: item.employee_name || item.name || `Employee ${item.employee_id}`,
+          }));
+        setLastResult({
+          actionLabel: "Approve",
+          message: "Selected manager approvals processed.",
+          successCount: succeeded,
+          skippedCount: skipped.length,
+          successful: results
+            .filter((item) => item.status === "approved")
+            .map((item) => ({
+              ...item,
+              employeeName:
+                item.employee_name || item.name || `Employee ${item.employee_id}`,
+            })),
+          skipped,
+        });
+        if (succeeded) toast.success(`${succeeded} attendance record(s) approved.`);
+        setPendingAction(null);
+        await Promise.all([loadGrid(), onManagerRefresh()]);
+        return;
+      }
+
+      const response = await endpoint(requestPayload);
+      const namesById = new Map(
+        displayedRows.map((row) => [
+          Number(row.employee_id),
+          row.employee_name || row.name || row.employee_code || `Employee ${row.employee_id}`,
+        ])
+      );
+      const summary = summarizeAttendanceAction(
+        response,
+        pendingAction.action,
+        namesById
+      );
+
+      setLastResult({
+        actionLabel: actionTitle,
+        ...summary,
+      });
+      if (response?.message && summary.skippedCount === 0) {
+        toast.success(response.message);
+      } else if (response?.message) {
+        toast.success(
+          `${response.message}: ${summary.successCount} succeeded, ${summary.skippedCount} skipped.`
+        );
+      }
+      setPendingAction(null);
+      await Promise.all([loadGrid(), onManagerRefresh()]);
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to update attendance approvals."));
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const toggleSelection = (employeeId, checked) => {
+    const id = Number(employeeId);
+    if (checked && !selectedIds.includes(id) && selectedIds.length >= 500) {
+      toast.error("A maximum of 500 employees can be selected.");
+      return;
+    }
+    setSelectedIds((current) =>
+      checked
+        ? current.includes(id) ? current : [...current, id]
+        : current.filter((selectedId) => selectedId !== id)
+    );
+  };
+
+  const actionTitle = pendingAction?.action === "approve" ? "Approve" : "Reopen";
+  const targetCount = pendingAction?.scope === "all"
+    ? pendingAction?.action === "approve" ? pendingRows.length : approvedRows.length
+    : pendingAction?.scope === "employee" ? 1 : selectedRows.length;
+  const monthLabel = `${monthValueName(month)} ${year}`;
+  const approvalCutoffRow = pendingRows.find(
+    (row) =>
+      !isAttendanceActionLocked(row) &&
+      (row.can_approve === false || row.managerApproval?.can_approve === false)
+  );
+  const approvalCutoff =
+    formatApprovalAvailability(
+      approvalCutoffRow?.approvable_at || approvalCutoffRow?.managerApproval?.approvable_at
+    ) ||
+    formatAttendanceDisplayDate(
+      approvalCutoffRow?.approvable_from || approvalCutoffRow?.managerApproval?.approvable_from
+    );
+
+  return (
+    <>
+      {canReadAllAttendance && <div className="btn-group mb-3" role="group" aria-label="Approval view">
+        <button
+          type="button"
+          className={`btn ${viewMode === "manager" ? "btn-primary" : "btn-outline-primary"}`}
+          aria-pressed={viewMode === "manager"}
+          onClick={() => setViewMode("manager")}
+        >
+          Manager
+        </button>
+        <button
+          type="button"
+          className={`btn ${viewMode === "hr" ? "btn-primary" : "btn-outline-primary"}`}
+          aria-pressed={viewMode === "hr"}
+          onClick={() => setViewMode("hr")}
+        >
+          HR
+        </button>
+      </div>}
+      <div className="d-flex align-items-end flex-wrap gap-2 mb-3">
+        {toolbarControls}
+        <div>
+          <label className="form-label text-body mb-1" htmlFor="approval-status-filter">
+            Status
+          </label>
+          <select
+            id="approval-status-filter"
+            className="form-select"
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+          >
+            {viewMode === "hr" && <option value="ALL">All statuses</option>}
+            <option value="P">Pending</option>
+            <option value="A">Approved</option>
+            <option value="R">Rejected</option>
+            {viewMode === "hr" && <option value="N">Not Started</option>}
+          </select>
+        </div>
+        {managerApproveAllControl}
+        <div className="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-success"
+            onClick={() => openAction("approve", "selected")}
+            disabled={loading || processing || !canApproveSelected}
+          >
+            Approve selected{selectedRows.length ? ` (${selectedRows.length})` : ""}
+          </button>
+          {viewMode === "hr" && (
+            <>
+              <button
+                type="button"
+                className="btn btn-outline-success"
+                onClick={() => openAction("approve", "all")}
+                disabled={loading || processing || !canApproveAll}
+              >
+                Approve All ({pendingRows.length})
+              </button>
+              <button
+                type="button"
+                className="btn btn-warning text-dark"
+                onClick={() => openAction("reopen", "selected")}
+                disabled={loading || processing || !canReopenSelected}
+              >
+                Reopen selected{selectedIds.length ? ` (${selectedIds.length})` : ""}
+              </button>
+              <button
+                type="button"
+                className="btn btn-warning text-dark"
+                onClick={() => openAction("reopen", "all")}
+                disabled={loading || processing || !canReopenAll}
+              >
+                Reopen all approved ({approvedRows.length})
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn-outline-secondary"
+            onClick={() => Promise.all([canReadAllAttendance ? loadGrid() : Promise.resolve(), onManagerRefresh()])}
+            disabled={loading || processing}
+          >
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {viewMode === "hr" &&
+        !canApproveAll &&
+        approvalCutoffRow && (
+        <div className="alert alert-warning py-2" role="status">
+          {approvalCutoff
+            ? `Attendance approvals open on ${approvalCutoff}.`
+            : "Approval is not yet available for this month."}
+        </div>
+      )}
+
+      {lastResult && (
+        <div className="alert alert-light border" role="status">
+          <div className="fw-semibold">
+            {lastResult.message || `${lastResult.actionLabel} request completed.`}
+          </div>
+          <div>
+            {lastResult.successCount} succeeded · {lastResult.skippedCount} skipped
+          </div>
+          {lastResult.successful?.length > 0 && (
+            <ul className="mb-0 mt-2">
+              {lastResult.successful.map((item, index) => (
+                <li key={`success-${item.employee_id || "unknown"}-${index}`}>
+                  <strong>{item.employeeName}:</strong> {item.status}
+                </li>
+              ))}
+            </ul>
+          )}
+          {lastResult.skipped.length > 0 && (
+            <ul className="mb-0 mt-2">
+              {lastResult.skipped.map((item, index) => (
+                <li key={`${item.employee_id || "unknown"}-${index}`}>
+                  <strong>{item.employeeName}:</strong> {item.reason || "Skipped by the server."}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {gridError && (
+        <div className="alert alert-danger" role="alert">
+          {gridError}
+          <button type="button" className="btn btn-sm btn-outline-danger ms-2" onClick={loadGrid}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="text-center py-4 text-body-secondary">
+          <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+          Loading monthly approvals...
+        </div>
+      ) : (
+        <div className="table-responsive border rounded">
+          <table className="table table-bordered table-hover align-middle mb-0">
+            <thead className="table-dark">
+              <tr>
+                <th scope="col">Select</th>
+                <th scope="col">Employee</th>
+                <th scope="col">Status</th>
+                <th scope="col">Payroll</th>
+                <th scope="col">Approval available at</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {displayedRows.length === 0 ? (
+                <tr>
+                  <td colSpan="6" className="text-center text-body-secondary py-4">
+                    {viewMode === "hr" && statusFilter !== "ALL"
+                      ? `No ${statusFilter === "N" ? "not started" : getApprovalStatusLabel({ status_code: statusFilter }).toLowerCase()} attendance records for ${monthLabel}.`
+                      : `No employees found for ${monthLabel}.`}
+                  </td>
+                </tr>
+              ) : tableRows.map((row) => {
+                const statusCode = getApprovalStatusCode(row);
+                const statusLabel = getApprovalStatusLabel(row) || "Not Started";
+                const employeeId = Number(row.employee_id);
+                const selectable = ["P", "A"].includes(statusCode) &&
+                  (viewMode === "hr" || statusCode === "P") &&
+                  !isAttendanceActionLocked(row) &&
+                  Number.isInteger(employeeId) && employeeId > 0;
+                const managerApproval = row.managerApproval;
+                return (
+                  <tr key={employeeId || row.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${row.employee_name || row.name || `employee ${employeeId}`}`}
+                        checked={selectedIds.includes(employeeId)}
+                        onChange={(event) => toggleSelection(employeeId, event.target.checked)}
+                        disabled={!selectable || loading || processing}
+                      />
+                    </td>
+                    <td>
+                      <strong>{row.employee_name || row.name || "—"}</strong>
+                      <span className="d-block small text-body-secondary">
+                        {row.emp_code || row.employee_code || row.old_employee_code || "—"}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`badge ${getApprovalStatusBadgeClass(statusCode)}`}>
+                        {statusLabel}
+                      </span>
+                    </td>
+                    <td>
+                      <PayrollStatusCell record={row} year={year} month={month} />
+                    </td>
+                    <td>
+                      {formatApprovalAvailability(row.approvable_at || managerApproval?.approvable_at) ||
+                        formatAttendanceDisplayDate(row.approvable_from || managerApproval?.approvable_from)}
+                    </td>
+                    <td>
+                      <div className="d-flex flex-wrap gap-2">
+                        {viewMode === "manager" && managerApproval && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-primary"
+                            onClick={() =>
+                              setReviewEmployee({
+                                ...managerApproval,
+                                name: managerApproval.employee_name || managerApproval.name,
+                                managerApproval,
+                              })
+                            }
+                          >
+                            Review
+                          </button>
+                        )}
+                        {viewMode === "hr" && statusCode && Number.isInteger(employeeId) && employeeId > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-primary"
+                            onClick={() =>
+                              setReviewEmployee({
+                                ...row,
+                                name: row.employee_name || row.name,
+                                managerApproval: null,
+                              })
+                            }
+                          >
+                            Review
+                          </button>
+                        )}
+                        {statusCode === "P" && viewMode === "manager" && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-success"
+                            onClick={() => openAction("approve", "employee", managerApproval)}
+                            disabled={
+                              loading ||
+                              processing ||
+                              row.can_approve === false ||
+                              managerApproval?.can_approve === false ||
+                              isAttendanceActionLocked(row)
+                            }
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {statusCode === "P" && viewMode === "hr" && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-success"
+                            onClick={() => openAction("approve", "employee", row)}
+                            disabled={
+                              loading ||
+                              processing ||
+                              row.can_approve === false ||
+                              managerApproval?.can_approve === false ||
+                              isAttendanceActionLocked(row)
+                            }
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {statusCode === "A" && viewMode === "hr" && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-warning text-dark"
+                            onClick={() => openAction("reopen", "employee", row)}
+                            disabled={loading || processing || isAttendanceActionLocked(row)}
+                          >
+                            Reopen
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {reviewEmployee && (
+        <EmployeeMonthDialog
+          employee={reviewEmployee}
+          managerApproval={viewMode === "manager" ? reviewEmployee.managerApproval : null}
+          onManagerApprovalAction={onManagerApprovalAction}
+          year={year}
+          month={month}
+          close={() => setReviewEmployee(null)}
+          readOnly
+        />
+      )}
+
+      {pendingAction && createPortal(
+        <div
+          className="modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="hr-approval-confirm-title"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeAction();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              closeAction();
+            }
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10001,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            overflowY: "auto",
+            padding: "1rem",
+            background: "rgba(0, 0, 0, 0.5)",
+          }}
+        >
+          <div className="modal-dialog modal-dialog-centered w-100 m-0" style={{ maxWidth: "640px" }}>
+            <div className="modal-content shadow border-0">
+              <div className="modal-header bg-light d-flex justify-content-between align-items-center">
+                <h5 className="modal-title fw-semibold" id="hr-approval-confirm-title">
+                  Confirm {actionTitle.toLowerCase()} attendance
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  aria-label="Close"
+                  onClick={closeAction}
+                  disabled={processing}
+                />
+              </div>
+              <div className="modal-body p-3 p-lg-4">
+                <p>
+                  {actionTitle} {targetCount} employee-month{targetCount === 1 ? "" : "s"} for{" "}
+                  <strong>{monthLabel}</strong>?
+                </p>
+                {pendingAction.action === "approve" &&
+                  (pendingAction.scope === "employee"
+                    ? pendingAction.employee?.can_approve === false
+                    : pendingAction.scope === "all"
+                    ? !canApproveAll
+                    : !canApproveSelected) && (
+                    <div className="alert alert-warning">
+                      Approval is not yet available. The backend returns the exact configured
+                      cutoff if approval is attempted early.
+                    </div>
+                  )}
+                <label className="form-label" htmlFor="hr-approval-comments">
+                  Comments (optional)
+                </label>
+                <textarea
+                  id="hr-approval-comments"
+                  className="form-control"
+                  rows={3}
+                  value={comments}
+                  onChange={(event) => setComments(event.target.value)}
+                  disabled={processing}
+                />
+              </div>
+              <div className="modal-footer bg-light">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={closeAction}
+                  disabled={processing}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${pendingAction.action === "approve" ? "btn-success" : "btn-warning"}`}
+                  onClick={submitAction}
+                  disabled={processing || targetCount === 0}
+                >
+                  {processing ? "Processing..." : actionTitle}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </>
+  );
+};
+
 const ManagerApprovals = () => {
+  const [viewMode, setViewMode] = useState("manager");
   const [status, setStatus] = useState("P");
+  const [hrStatus, setHrStatus] = useState("ALL");
   const [monthValue, setMonthValue] = useState(formatMonthInput(now));
+  const [gridRefreshKey, setGridRefreshKey] = useState(0);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [detail, setDetail] = useState(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [selectedApproval, setSelectedApproval] = useState(null);
   const [processing, setProcessing] = useState(false);
-  const [comments, setComments] = useState("");
   const [approveAllOpen, setApproveAllOpen] = useState(false);
   const [approveAllComments, setApproveAllComments] = useState("");
+  const [approveAllResult, setApproveAllResult] = useState(null);
 
   const { year, month } = parseMonth(monthValue);
 
@@ -1645,69 +2657,34 @@ const ManagerApprovals = () => {
     loadApprovals();
   }, [loadApprovals]);
 
+  useEffect(() => {
+    const refresh = () => {
+      loadApprovals();
+      setGridRefreshKey((current) => current + 1);
+    };
+    window.addEventListener("attendance-payslip-lock-changed", refresh);
+    window.addEventListener("payslips-unlocked", refresh);
+    return () => {
+      window.removeEventListener("attendance-payslip-lock-changed", refresh);
+      window.removeEventListener("payslips-unlocked", refresh);
+    };
+  }, [loadApprovals]);
+
   const filteredRows = rows.filter(
     (row) => Number(row.year) === year && Number(row.month) === month
   );
   const pendingRows = filteredRows.filter((row) => getApprovalStatusCode(row) === "P");
   const pendingCount = pendingRows.length;
-  const unavailableApproval = pendingRows.find((row) => row.can_approve === false);
-  const canApproveSelected =
-    detail?.can_approve ?? selectedApproval?.can_approve;
-  const selectedAvailability =
-    formatApprovalAvailability(detail?.approvable_at || selectedApproval?.approvable_at) ||
-    formatAttendanceDisplayDate(detail?.approvable_from || selectedApproval?.approvable_from);
+  const actionablePendingCount = pendingRows.filter(
+    (row) => !isPayslipLocked(row) && row.can_approve !== false
+  ).length;
+  const unavailableApproval = pendingRows.find(
+    (row) => row.can_approve === false && !isPayslipLocked(row)
+  );
   const unavailableAllAvailability = unavailableApproval
     ? formatApprovalAvailability(unavailableApproval.approvable_at) ||
       formatAttendanceDisplayDate(unavailableApproval.approvable_from)
     : "";
-
-  const openDetail = async (row) => {
-    setSelectedApproval(row);
-    setDetail(null);
-    setComments("");
-    setDetailOpen(true);
-    setDetailLoading(true);
-    try {
-      const response = await getAttendanceApprovalDetail(row.id);
-      setDetail(response?.data || response);
-    } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to load approval details."));
-      setDetailOpen(false);
-    } finally {
-      setDetailLoading(false);
-    }
-  };
-
-  const processOne = async (action) => {
-    if (!selectedApproval) return;
-    if (action === "reject" && !comments.trim()) {
-      toast.error("Rejection comments are required.");
-      return;
-    }
-    if (canApproveSelected === false) {
-      toast.error("This attendance month is not yet in the approval window.");
-      return;
-    }
-    if (!window.confirm(action === "approve"
-      ? "Approve this employee-month attendance?"
-      : "Reject this employee-month attendance?")) return;
-
-    setProcessing(true);
-    try {
-      await processAttendanceApproval({
-        action,
-        id: selectedApproval.id,
-        comments: comments.trim(),
-      });
-      toast.success(action === "approve" ? "Attendance approved." : "Attendance rejected.");
-      setDetailOpen(false);
-      await loadApprovals();
-    } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to process attendance approval."));
-    } finally {
-      setProcessing(false);
-    }
-  };
 
   const approveAll = async () => {
     if (unavailableApproval) {
@@ -1726,13 +2703,20 @@ const ManagerApprovals = () => {
         month,
         comments: approveAllComments.trim(),
       });
+      const namesById = new Map(
+        pendingRows.map((row) => [
+          Number(row.employee_id),
+          row.employee_name || row.name || `Employee ${row.employee_id}`,
+        ])
+      );
+      const summary = summarizeAttendanceAction(response, "approve", namesById);
+      setApproveAllResult(summary);
       toast.success(
-        typeof response?.approved_count === "number"
-          ? `${response.approved_count} attendance record(s) approved.`
-          : "Pending attendance approvals processed."
+        `${summary.successCount} attendance record(s) approved; ${summary.skippedCount} skipped.`
       );
       setApproveAllOpen(false);
       await loadApprovals();
+      setGridRefreshKey((current) => current + 1);
     } catch (error) {
       toast.error(getErrorMessage(error, "Failed to approve all attendance."));
     } finally {
@@ -1740,258 +2724,110 @@ const ManagerApprovals = () => {
     }
   };
 
-  const detailDays = detail?.days || detail?.calendar || {};
-  const detailStatusCode =
-    getApprovalStatusCode(detail) || getApprovalStatusCode(selectedApproval);
-  const detailStatusLabel =
-    getApprovalStatusLabel(detail) || getApprovalStatusLabel(selectedApproval);
+  const handleManagerApprovalAction = async (approval, action, comments) => {
+    if (!approval?.id || processing) return false;
+    if (action === "reject" && !comments.trim()) {
+      toast.error("Rejection comments are required.");
+      return false;
+    }
+    if (isPayslipLocked(approval)) {
+      toast.error("Unlock the employee payslip before changing attendance.");
+      return false;
+    }
+    if (approval.can_approve === false) {
+      const availability =
+        formatApprovalAvailability(approval.approvable_at) ||
+        formatAttendanceDisplayDate(approval.approvable_from);
+      toast.error(
+        availability
+          ? `Approval window opens on ${availability}.`
+          : "This attendance month is not yet in the approval window."
+      );
+      return false;
+    }
+    setProcessing(true);
+    try {
+      await processAttendanceApproval({
+        action,
+        id: approval.id,
+        comments: comments.trim(),
+      });
+      toast.success(action === "approve" ? "Attendance approved." : "Attendance rejected.");
+      await loadApprovals();
+      setGridRefreshKey((current) => current + 1);
+      return true;
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to process attendance approval."));
+      return false;
+    } finally {
+      setProcessing(false);
+    }
+  };
 
   return (
     <>
-      <div className="d-flex align-items-end justify-content-between flex-wrap gap-3 mb-3">
-        <div className="d-flex align-items-end flex-wrap gap-2">
-          <MonthFilters monthValue={monthValue} setMonthValue={setMonthValue} />
-          <div>
-            <label className="form-label text-body mb-1" htmlFor="approval-status">Status</label>
-            <select
-              id="approval-status"
-              className="form-select"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-            >
-              <option value="P">Pending</option>
-              <option value="A">Approved</option>
-              <option value="R">Rejected</option>
-            </select>
+      <HRMonthlyApprovalControls
+        year={year}
+        month={month}
+        viewMode={viewMode}
+        setViewMode={setViewMode}
+        statusFilter={viewMode === "manager" ? status : hrStatus}
+        setStatusFilter={viewMode === "manager" ? setStatus : setHrStatus}
+        managerRows={filteredRows}
+        onManagerApprovalAction={handleManagerApprovalAction}
+        onManagerRefresh={loadApprovals}
+        refreshKey={gridRefreshKey}
+        toolbarControls={
+          <div className="d-flex align-items-end flex-wrap gap-2">
+            <MonthFilters monthValue={monthValue} setMonthValue={setMonthValue} />
           </div>
-        </div>
-        {status === "P" && (
-          <button
-            type="button"
-            className="btn btn-success"
-            onClick={() => {
-              setApproveAllComments("");
-              setApproveAllOpen(true);
-            }}
-            disabled={loading || pendingCount === 0 || Boolean(unavailableApproval)}
-          >
-            Approve All ({pendingCount})
-          </button>
-        )}
-      </div>
-      {status === "P" && unavailableApproval && (
-        <div className="alert alert-warning py-2">
-          Approval window opens on {unavailableAllAvailability || "the scheduled date"}.
-        </div>
-      )}
+        }
+        managerApproveAllControl={
+          viewMode === "manager" && status === "P" ? (
+            <button
+              type="button"
+              className="btn btn-success"
+              onClick={() => {
+                setApproveAllComments("");
+                setApproveAllOpen(true);
+              }}
+              disabled={loading || actionablePendingCount === 0 || Boolean(unavailableApproval)}
+            >
+              Approve All ({pendingCount})
+            </button>
+          ) : null
+        }
+      />
 
-      {loading ? (
-        <div className="text-center py-5 text-body-secondary">Loading attendance approvals...</div>
-      ) : (
-        <div className="table-responsive border rounded">
-          <table className="table table-bordered table-hover align-middle mb-0">
-            <thead className="table-dark">
-              <tr>
-                <th>Employee</th>
-                <th>Month</th>
-                <th>Status</th>
-                <th>Approval available at</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRows.length === 0 ? (
-                <tr>
-                  <td colSpan="5" className="text-body-secondary text-center py-4">
-                    No {getApprovalStatusLabel({ status_code: status }).toLowerCase()} attendance approvals for {monthValueName(month)} {year}.
-                  </td>
-                </tr>
-              ) : (
-                filteredRows.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <strong>{row.employee_name || row.name}</strong>
-                      <div className="small text-body-secondary">
-                        {row.emp_code || row.employee_code || "—"}
-                      </div>
-                    </td>
-                    <td>{monthValueName(row.month)} {row.year}</td>
-                    <td>
-                      <span className={`badge ${getApprovalStatusBadgeClass(getApprovalStatusCode(row))}`}>
-                        {getApprovalStatusLabel(row) || "—"}
-                      </span>
-                    </td>
-                    <td>
-                      {formatApprovalAvailability(row.approvable_at) ||
-                        formatAttendanceDisplayDate(row.approvable_from)}
-                    </td>
-                    <td>
-                      <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => openDetail(row)}>
-                        Review
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+      {approveAllResult && (
+        <div className="alert alert-light border" role="status">
+          <div className="fw-semibold">
+            {approveAllResult.message || "Manager approve-all request completed."}
+          </div>
+          <div>
+            {approveAllResult.successCount} succeeded · {approveAllResult.skippedCount} skipped
+          </div>
+          {approveAllResult.successful.length > 0 && (
+            <ul className="mb-0 mt-2">
+              {approveAllResult.successful.map((item, index) => (
+                <li key={`approved-${item.employee_id || "employee"}-${index}`}>
+                  <strong>{item.employeeName}:</strong> approved
+                </li>
+              ))}
+            </ul>
+          )}
+          {approveAllResult.skipped.length > 0 && (
+            <ul className="mb-0 mt-2">
+              {approveAllResult.skipped.map((item, index) => (
+                <li key={`skipped-${item.employee_id || "employee"}-${index}`}>
+                  <strong>{item.employeeName}:</strong>{" "}
+                  {item.reason || "Skipped by the server."}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
-
-      {detailOpen &&
-        createPortal(
-          <div
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="attendance-approval-modal-title"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget && !processing) setDetailOpen(false);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && !processing) {
-                event.stopPropagation();
-                setDetailOpen(false);
-              }
-            }}
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 10001,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              overflowY: "auto",
-              padding: "1rem",
-              background: "rgba(0, 0, 0, 0.5)",
-            }}
-          >
-            <div className="modal-dialog modal-dialog-centered modal-xl w-100 m-0" style={{ maxWidth: "1140px" }}>
-              <div className="modal-content shadow border-0" style={{ maxHeight: "calc(100vh - 2rem)" }}>
-                <div className="modal-header bg-light d-flex justify-content-between align-items-start">
-                  <div className="flex-grow-1 pe-3">
-                    <h5 className="modal-title fw-semibold" id="attendance-approval-modal-title">
-                      {selectedApproval?.employee_name || selectedApproval?.name || "Attendance approval"}
-                    </h5>
-                    <div className="small text-muted mt-1">
-                      {monthValueName(selectedApproval?.month)} {selectedApproval?.year}
-                      {detailStatusLabel && (
-                        <span className={`badge ${getApprovalStatusBadgeClass(detailStatusCode)} ms-2`}>
-                          {detailStatusLabel}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-close"
-                    aria-label="Close"
-                    onClick={() => setDetailOpen(false)}
-                    disabled={processing}
-                  />
-                </div>
-                <div className="modal-body p-3 p-lg-4" style={{ overflowY: "auto" }}>
-                  {detailLoading ? (
-                    <div className="text-center py-5 text-muted">
-                      <span className="spinner-border spinner-border-sm me-2" aria-hidden="true" />
-                      Loading approval details...
-                    </div>
-                  ) : (
-                    <>
-                      {canApproveSelected === false && (
-                        <div className="alert alert-warning">
-                          Approval window opens on {selectedAvailability || "the scheduled date"}.
-                        </div>
-                      )}
-
-                      {detail?.summary && (
-                        <div className="d-flex flex-wrap gap-2 mb-3">
-                          {Object.entries(detail.summary).map(([key, value]) => (
-                            <span key={key} className="badge bg-light text-dark border fs-6 fw-semibold px-3 py-2">
-                              {key.replaceAll("_", " ")}: {value}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="table-responsive mb-3">
-                        <table className="table table-sm table-bordered align-middle text-center mb-0">
-                          <thead className="table-light">
-                            <tr>
-                              {Object.keys(detailDays).sort().map((date) => (
-                                <th key={date}>{date.slice(-2)}</th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              {Object.keys(detailDays).sort().map((date) => (
-                                <td key={date}>
-                                  <StatusBadge code={typeof detailDays[date] === "object" ? detailDays[date].status : detailDays[date]} />
-                                </td>
-                              ))}
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-
-                      {detail?.manager_comments && (
-                        <div className="alert alert-light border">
-                          <strong>Manager comments:</strong> {detail.manager_comments}
-                        </div>
-                      )}
-
-                      <div>
-                        <label className="form-label" htmlFor="approval-comments">
-                          Approval / rejection comments
-                        </label>
-                        <textarea
-                          id="approval-comments"
-                          className="form-control"
-                          rows={3}
-                          value={comments}
-                          onChange={(event) => setComments(event.target.value)}
-                        />
-                        <div className="form-text">Comments are required when rejecting.</div>
-                      </div>
-                    </>
-                  )}
-                </div>
-                <div className="modal-footer bg-light">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setDetailOpen(false)}
-                    disabled={processing}
-                  >
-                    Close
-                  </button>
-                  {status === "P" && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={() => processOne("reject")}
-                        disabled={processing || detailLoading || canApproveSelected === false}
-                      >
-                        Reject
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-success"
-                        onClick={() => processOne("approve")}
-                        disabled={processing || detailLoading || canApproveSelected === false}
-                      >
-                        Approve
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
 
       {approveAllOpen &&
         createPortal(

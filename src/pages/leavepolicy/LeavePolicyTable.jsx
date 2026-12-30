@@ -9,6 +9,7 @@ function LeavePolicyTable({
   selectedYear,
   onYearChange,
   loading,
+  canManage,
 }) {
   const filteredPolicies = (leavePolicies || []).filter((item) => {
     const text = `${item.leave_type || ""} ${item.year || ""} ${item.annual_quota || ""}`.toLowerCase();
@@ -80,9 +81,9 @@ function LeavePolicyTable({
                     <td>{normalizeCarryForward(item.carry_forward) ? "Yes" : "No"}</td>
                     <td>
                       <div className="d-flex justify-content-end">
-                        <button className="btn btn-sm btn-primary" onClick={() => editLeavePolicy(item)}>
+                        {canManage && <button className="btn btn-sm btn-primary" onClick={() => editLeavePolicy(item)}>
                           Edit
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>

@@ -1,68 +1,87 @@
 import { useEffect, useState } from "react";
-import UserForm from "./UserForm";
-import UserTable from "./UserTable";
 import { toast } from "react-hot-toast";
-import "bootstrap/dist/css/bootstrap.min.css";
-
-
+import UserTable from "./UserTable";
+import {
+  getDirectoryContactTypes,
+  getDirectoryUsers,
+} from "../../services/admin/directoryService";
 
 const User = () => {
   const [users, setUsers] = useState([]);
-  const [openForm, setOpenForm] = useState(false);
-
-  const fetchUsers = async () => {
-    try {
-      //const res = await getUsers();
-      //setUsers(res.data || []);
-    } catch (err) {
-      toast.error("Failed to load users");
-    }
-  };
+  const [contactTypes, setContactTypes] = useState([]);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [contactType, setContactType] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchUsers();
+    let active = true;
+    getDirectoryContactTypes()
+      .then((response) => {
+        if (active) setContactTypes(response.data.contact_types || []);
+      })
+      .catch((error) => {
+        console.error("Failed to load contact type filters", error);
+        toast.error("Failed to load contact type filters");
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleAdd = () => {
-    setOpenForm(true);
-  };
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    getDirectoryUsers({
+      page,
+      limit,
+      search: searchTerm.trim(),
+      contact_type: contactType,
+    })
+      .then((response) => {
+        if (!active) return;
+        setUsers(response.data.users || []);
+        setTotal(response.data.total || 0);
+      })
+      .catch((error) => {
+        console.error("Failed to load users", error);
+        if (active) toast.error("Failed to load users");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-  const handleSubmit = async (payload) => {
-    try {
-      //await createUser(payload);
-      toast.success("User created successfully");
-      setOpenForm(false);
-      fetchUsers();
-    } catch (err) {
-      toast.error("Failed to create user");
-    }
-  };
-
-  const handleDelete = async (id) => {
-    try {
-      //await deleteUser(id);
-      toast.success("User deleted");
-      fetchUsers();
-    } catch (err) {
-      toast.error("Delete failed");
-    }
-  };
+    return () => {
+      active = false;
+    };
+  }, [page, limit, searchTerm, contactType]);
 
   return (
-    <div className="container mt-4">
-      <button
-        className="btn btn-primary float-end mb-3"
-        onClick={handleAdd}
-      >
-        + Create User
-      </button>
-
-      <UserTable users={users} onDelete={handleDelete} />
-
-      {openForm && (
-        <UserForm add={handleSubmit} close={() => setOpenForm(false)} />
-      )}
-    </div>
+    <UserTable
+      users={users}
+      contactTypes={contactTypes}
+      contactType={contactType}
+      onContactTypeChange={(value) => {
+        setContactType(value);
+        setPage(1);
+      }}
+      currentPage={page}
+      itemsPerPage={limit}
+      total={total}
+      loading={loading}
+      onPageChange={setPage}
+      onLimitChange={(value) => {
+        setLimit(value);
+        setPage(1);
+      }}
+      onSearch={(value) => {
+        setSearchTerm(value);
+        setPage(1);
+      }}
+      searchTerm={searchTerm}
+    />
   );
 };
 

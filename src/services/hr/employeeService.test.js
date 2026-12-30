@@ -1,5 +1,10 @@
 import axiosInstance from "../../utils/axiosInstance";
-import { getEmployeeById, searchActiveEmployees, updateTdsApplicability } from "./employeeService";
+import {
+  getEmployeeById,
+  getEmployees,
+  searchActiveEmployees,
+  updateTdsApplicability,
+} from "./employeeService";
 
 jest.mock("../../utils/axiosInstance", () => ({
   __esModule: true,
@@ -28,6 +33,25 @@ describe("searchActiveEmployees", () => {
     expect(axiosInstance.get).toHaveBeenCalledWith("api/hr/employee", {
       params: { search: "teja", limit: 20, entity_id: 1 },
     });
+  });
+
+  test("builds the paginated employee list query without a request body", async () => {
+    await getEmployees(2, 25, {
+      department_id: 4,
+      designation_id: 7,
+      office_location_id: 2,
+      entity_id: 9,
+      status: "active",
+      attendance_mode: "SELF",
+      tds_applicable: "1",
+      payroll_eligible: "0",
+      payroll_period: "2026-12",
+      ignored: "",
+    });
+
+    expect(axiosInstance.get).toHaveBeenCalledWith(
+      "api/hr/employee?page=2&limit=25&department_id=4&designation_id=7&office_location_id=2&entity_id=9&status=active&attendance_mode=SELF&tds_applicable=1&payroll_eligible=0&payroll_period=2026-12"
+    );
   });
 
   test("reads employee details from the employee API", async () => {

@@ -1,7 +1,7 @@
 import { Box } from "@mui/material";
 import Header from "../../components/Header";
 
-function LeaveTypeTable({ leaveTypes, editLeaveType, searchTerm, onSearch, loading }) {
+function LeaveTypeTable({ leaveTypes, editLeaveType, searchTerm, onSearch, loading, canManage }) {
   const filteredLeaveTypes = (leaveTypes || []).filter((item) => {
     const text = `${item.leave_type_name || ""} ${item.description || ""}`.toLowerCase();
     return text.includes((searchTerm || "").toLowerCase());
@@ -47,9 +47,9 @@ function LeaveTypeTable({ leaveTypes, editLeaveType, searchTerm, onSearch, loadi
                     <td>{item.description}</td>
                     <td>
                       <div className="d-flex justify-content-end">
-                        <button className="btn btn-sm btn-primary" onClick={() => editLeaveType(item)}>
+                        {canManage && <button className="btn btn-sm btn-primary" onClick={() => editLeaveType(item)}>
                           Edit
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>

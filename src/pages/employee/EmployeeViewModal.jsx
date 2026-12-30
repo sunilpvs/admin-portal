@@ -67,6 +67,7 @@ const EmployeeViewModal = ({ employee, loading, close }) => {
                   <DetailField label="Display Name" value={employee.display_name} />
                   <DetailField label="First Name" value={employee.first_name} />
                   <DetailField label="Last Name" value={employee.last_name} />
+                  <DetailField label="Gender" value={employee.gender} />
                   <DetailField label="Date of Birth" value={employee.dob} />
                   <DetailField label="Email" value={employee.email} />
                   <DetailField label="Personal Email" value={employee.personal_email} />

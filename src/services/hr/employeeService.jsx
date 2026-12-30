@@ -14,9 +14,20 @@ export const extractEmployeeFromResponse = (response) => {
     return response.employee || null;
 };
 
-export const getEmployees = async (page, limit) => {
+export const getEmployees = async (page = 1, limit = 10, filters = {}) => {
     try {
-        const response = await axiosInstance.get(`api/hr/employee?page=${page}&limit=${limit}`);
+        const params = new URLSearchParams({
+            page: String(page),
+            limit: String(limit),
+        });
+
+        Object.entries(filters).forEach(([key, value]) => {
+            if (value !== undefined && value !== null && value !== "") {
+                params.set(key, String(value));
+            }
+        });
+
+        const response = await axiosInstance.get(`api/hr/employee?${params.toString()}`);
         return response.data;
     } catch (error) {
         console.error('Error fetching employees:', error);
@@ -50,13 +61,7 @@ export const exportEmployees = async () => {
 };
 
 export const getActivePaginatedEmployees = async (page, limit) => {
-    try {
-        const response = await axiosInstance.get(`api/hr/employee?status=active&page=${page}&limit=${limit}`);
-        return response.data;
-    } catch (error) {
-        console.error('Error fetching active paginated employees:', error);
-        throw error;
-    }
+    return getEmployees(page, limit, { status: 'active' });
 };
 
 export const searchActiveEmployees = async (search, entityId) => {

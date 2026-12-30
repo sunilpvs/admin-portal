@@ -58,8 +58,13 @@ const SalaryImportReport = ({ message, errors }) => {
         className={`alert ${showErrors ? "alert-warning" : "alert-success"} mb-3`}
         role="alert"
       >
-        <strong>{showErrors ? "Import completed with warnings" : "Import successful"}</strong>
+        <strong>{showErrors ? "Import completed with row errors" : "Import successful"}</strong>
         <div className="mt-1">{message}</div>
+        {showErrors && (
+          <div className="mt-1">
+            Rows with errors were skipped. Review each row below.
+          </div>
+        )}
       </div>
 
       {!showErrors && (
@@ -75,7 +80,7 @@ const SalaryImportReport = ({ message, errors }) => {
       />
 
       <ErrorRowsTable
-        title="Issues found in Database"
+        title="Skipped rows found in Database"
         rows={duplicatesInDb}
         tableClass="table-info"
       />
